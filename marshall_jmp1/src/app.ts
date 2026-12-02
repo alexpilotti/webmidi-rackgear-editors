@@ -21,6 +21,8 @@ const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const signed2 = (n: number) => (n < 0 ? `-${-n}` : String(n).padStart(2, ' '));
 
+const LABEL_HELP = 'Labels are editor only: the JMP-1 stores no names. They are kept in this browser and saved inside .syx files from SAVE .SYX, but never sent to the unit.';
+
 export class App {
   // ---- data
   bank = new Bank();
@@ -52,7 +54,9 @@ export class App {
   readonly midi = new JmpMidi();
   private display = new SevenSeg(4);
   private keys = {} as Record<string, LedKey>;
-  private stripCells: Record<string, HTMLElement> = {};
+  /** Patch whose label is being typed in the list, if any. */
+  private labelEditing: number | null = null;
+  private labelBtn!: HTMLButtonElement;
   private libRows: HTMLElement[] = [];
   private clearBtn!: HTMLButtonElement;
   private mapCells: HTMLElement[] = [];
@@ -429,6 +433,45 @@ export class App {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** Type a label for patch i in its list row: Enter or leaving the field keeps it, Esc cancels. */
+  editLabel(i = this.current): void {
+    if (!this.power || this.mode === 'dump' || this.labelEditing !== null) return;
+    if (i !== this.current) {
+      this.selectPatch(i);
+      if (this.current !== i) return;
+    }
+    const cell = this.libRows[i].querySelector('.name');
+    if (!cell) return;
+    this.labelEditing = i;
+    const input = h('input', {
+      class: 'label-input', maxlength: String(LABEL_MAX), 'aria-label': `Label for patch ${pad2(i)} (editor only)`, title: LABEL_HELP,
+      placeholder: 'label (editor only)',
+    });
+    input.value = this.names[i];
+    let done = false;
+    const finish = (keep: boolean) => {
+      if (done) return;
+      done = true;
+      if (keep && cleanLabel(input.value) !== this.names[i]) {
+        this.names[i] = cleanLabel(input.value);
+        this.saveNames();
+      }
+      this.labelEditing = null;
+      this.render();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    for (const ev of ['click', 'dblclick']) input.addEventListener(ev, (e) => e.stopPropagation());
+    cell.replaceChildren(input);
+    this.renderLibrary();
+    input.focus();
+    input.select();
+  }
+
   /** Blank the selected patch the way the JMP-1 stores an empty slot, and drop its label. */
   clearPatch(): void {
     if (!this.power || this.mode === 'dump') return;
@@ -555,7 +598,7 @@ export class App {
 
   private build(): void {
     const scaler = h('div', { class: 'scaler' });
-    scaler.append(this.buildPanel(), this.buildStrip(), this.buildMidiUnit(), this.buildLibrary(), this.buildMapping());
+    scaler.append(this.buildPanel(), this.buildMidiUnit(), this.buildLibrary(), this.buildMapping());
     this.root.append(scaler);
     const fit = () => scaler.style.setProperty('zoom', String(Math.min(1.25, this.root.clientWidth / 1520)));
     new ResizeObserver(fit).observe(this.root);
@@ -649,40 +692,6 @@ export class App {
       this.ear(), h('div', { class: 'face' }, left, inset, right), this.ear());
   }
 
-  private buildStrip(): HTMLElement {
-    const cell = (id: string, label: string, onClick: () => void) => {
-      const v = h('div', { class: 'strip-value' });
-      const c = h('button', { class: 'strip-cell', title: `Select ${label}` }, h('div', { class: 'strip-title', text: label }), v);
-      c.addEventListener('click', onClick);
-      this.stripCells[id] = v;
-      return c;
-    };
-    const labelHelp = 'Editor-only label. The JMP-1 does not store names: labels are kept in this browser and saved inside .syx files from SAVE .SYX, but never sent to the unit.';
-    const nameInput = h('input', { class: 'name-input', maxlength: String(LABEL_MAX), placeholder: 'add a label', 'aria-label': 'Label (editor only)', title: labelHelp });
-    nameInput.addEventListener('input', () => {
-      this.names[this.current] = cleanLabel(nameInput.value);
-      this.saveNames();
-      this.renderLibrary();
-    });
-    this.stripCells.nameInput = nameInput;
-    const head = h('div', { class: 'strip-head' },
-      h('div', { class: 'strip-title', title: labelHelp, text: 'Patch · label (editor only)' }),
-      h('div', { class: 'strip-head-row' }, h('span', { class: 'strip-num' }), nameInput));
-    this.stripCells.num = head.querySelector('.strip-num')!;
-    return h('section', { class: 'unit strip' }, this.ear(), h('div', { class: 'face' },
-      head,
-      cell('channel', 'Channel', () => this.pressChannelKey(this.nextChannel())),
-      cell('bassShift', 'Bass Shift', () => this.pressBassShift()),
-      ...PARAMS.map((p) => cell(p.id, p.label, () => this.pressParam(p.id))),
-      cell('state', 'State', () => {}),
-    ), this.ear());
-  }
-
-  private nextChannel(): Channel {
-    const i = CHANNELS.findIndex((c) => c.id === this.edit.channel);
-    return CHANNELS[(i + 1) % CHANNELS.length].id;
-  }
-
   private buildMidiUnit(): HTMLElement {
     this.inSel = h('select', { 'aria-label': 'MIDI input' });
     this.outSel = h('select', { 'aria-label': 'MIDI output' });
@@ -734,20 +743,19 @@ export class App {
     for (let i = 0; i < PATCH_COUNT; i++) {
       const row = h('div', { class: 'lib-row', role: 'option' });
       row.addEventListener('click', () => this.selectPatch(i));
-      row.addEventListener('dblclick', () => {
-        this.selectPatch(i);
-        (this.stripCells.nameInput as HTMLInputElement).focus();
-      });
+      row.addEventListener('dblclick', () => this.editLabel(i));
       this.libRows.push(row);
       list.append(row);
     }
-    this.clearBtn = h('button', { class: 'rack-btn clear-btn', title: 'Clear the selected patch to an empty slot (Delete key)' });
+    this.clearBtn = h('button', { class: 'rack-btn lib-btn', title: 'Clear the selected patch to an empty slot (Delete key)' });
     this.clearBtn.addEventListener('click', () => this.clearPatch());
+    this.labelBtn = h('button', { class: 'rack-btn lib-btn label-btn', title: `Label the selected patch (L). ${LABEL_HELP}` });
+    this.labelBtn.addEventListener('click', () => this.editLabel());
     const head = h('div', { class: 'lib-cols' }, ...['#', 'Label', 'Ch', 'BS', 'Vol', 'Gain', 'Bass', 'Mid', 'Treb', 'Pres', 'FX', ''].map((t) => h('span', { text: t })));
     return h('section', { class: 'unit library' }, this.ear(), h('div', { class: 'face' },
       h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'PATCHES' }),
-        h('div', { class: 'silk', text: '00–99 · click to select · double-click to label (editor only — the JMP-1 has no names) · ✎ = edited, not stored · * = not sent to the JMP-1' }),
-        this.clearBtn),
+        h('div', { class: 'silk', text: '00–99 · click to select · double-click or L to label (editor only — the JMP-1 has no names) · ✎ = edited, not stored · * = not sent to the JMP-1' }),
+        this.labelBtn, this.clearBtn),
       h('div', { class: 'lib-scroll' }, head, list)), this.ear());
   }
 
@@ -782,6 +790,7 @@ export class App {
       else if (k === 'p' || e.key === 'Escape') this.pressPatch();
       else if (k === 's' || (e.key === 'Enter' && this.mode === 'store')) this.pressStore();
       else if (k === 'm') this.pressMap();
+      else if (k === 'l') this.editLabel();
       else if (e.key === 'Delete') this.clearPatch();
       else return;
       e.preventDefault();
@@ -795,7 +804,6 @@ export class App {
     this.persistSoon();
     this.renderDisplay();
     this.renderKeys();
-    this.renderStrip();
     this.renderLibrary();
     this.renderMapping();
     this.renderMidi();
@@ -839,30 +847,13 @@ export class App {
     set('channel', this.mode === 'channel' ? 'on' : 'off');
   }
 
-  private renderStrip(): void {
-    const e = this.edit;
-    const ch = CHANNELS.find((c) => c.id === e.channel);
-    const sel = (id: string, active: boolean) => this.stripCells[id].parentElement!.classList.toggle('sel', active);
-    this.stripCells.num.textContent = pad2(this.current);
-    const input = this.stripCells.nameInput as HTMLInputElement;
-    if (document.activeElement !== input) input.value = this.names[this.current];
-    this.stripCells.channel.textContent = ch ? ch.name : `? (0x${e.mode.toString(16).padStart(2, '0')})`;
-    this.stripCells.bassShift.textContent = e.channel ? (e.bassShift ? 'On' : 'Off') : '—';
-    for (const p of PARAMS) {
-      const v = e.get(p.id);
-      this.stripCells[p.id].textContent = p.tone && v > 0 ? `+${v}` : String(v);
-      sel(p.id, this.mode === 'param' && this.param === p.id);
-    }
-    const unsent = this.patchUnsent(this.current);
-    this.stripCells.state.textContent = this.editDirty ? 'Edited · not stored' : unsent ? 'Stored · not sent' : e.isBlank ? 'Blank patch' : 'Stored';
-    this.stripCells.state.parentElement!.classList.toggle('warn', this.editDirty);
-  }
-
   private renderLibrary(): void {
     if (this.clearBtn) {
       this.clearBtn.textContent = `CLEAR PATCH ${pad2(this.current)}`;
       const blank = this.edit.isBlank && !this.editDirty && !this.names[this.current];
       this.clearBtn.disabled = !this.power || this.mode === 'dump' || blank;
+      this.labelBtn.textContent = `LABEL PATCH ${pad2(this.current)}`;
+      this.labelBtn.disabled = !this.power || this.mode === 'dump' || this.labelEditing !== null;
     }
     for (let i = 0; i < PATCH_COUNT; i++) {
       const p = i === this.current ? this.edit : this.bank.patch(i);
@@ -880,7 +871,7 @@ export class App {
         `${edited ? '✎' : ''}${this.patchUnsent(i) ? '*' : ''}`,
       ];
       const row = this.libRows[i];
-      row.replaceChildren(...cells.map((t, k) => h('span', { class: k === 1 ? 'name' : k === 0 ? 'n' : k === 11 ? 'flags' : '', text: t })));
+      if (i !== this.labelEditing) row.replaceChildren(...cells.map((t, k) => h('span', { class: k === 1 ? 'name' : k === 0 ? 'n' : k === 11 ? 'flags' : '', text: t })));
       row.classList.toggle('sel', i === this.current);
       row.classList.toggle('blank', blank);
       row.setAttribute('aria-selected', String(i === this.current));

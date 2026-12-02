@@ -66,7 +66,8 @@ Rules for all apps:
   from real units). Don't claim hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values, nor in the
-  MP-1 editor, where labels are typed in the list), a MIDI unit and lists.
+  MP-1 and JMP-1 editors, where labels are typed in the list), a MIDI unit
+  and lists.
   It is laid out at a fixed 1520px width and scaled with
   CSS `zoom`. Text uses the Helvetica font stack. Hardware LEDs keep their real
   colours.

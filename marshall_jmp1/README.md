@@ -11,8 +11,10 @@ the JMP-1 itself.
   four tone controls and effect mix.
 - **Labels (editor only)**: the JMP-1 stores no names. Its display is 4 digits,
   and a patch is 10 bytes with no room for text. You can still give patches
-  labels in the editor. They are kept in the browser and saved inside `.syx`
-  files from SAVE .SYX, but never sent to the unit.
+  labels in the patch list: double-click a row, press L, or use LABEL PATCH
+  nn; Enter (or clicking away) keeps the label and Esc cancels. Labels are
+  kept in the browser and saved inside `.syx` files from SAVE .SYX, but never
+  sent to the unit.
 - **Edits them**: the panel works like the unit. Select a parameter key, turn
   Data, pick the channel or Bass Shift, then STORE (press, choose a location,
   press again). The MIDI mapping table is edited with MAP or by clicking the
@@ -73,7 +75,7 @@ Keyboard:
 - **←/→:** turn Data.
 - **↑/↓:** in patch and store mode, move through the patch list (↑ = previous).
   In other modes, raise or lower the value.
-- **Letter keys:** `P` Patch, `S` Store, `M` Map, `Delete` clear patch.
+- **Letter keys:** `P` Patch, `S` Store, `M` Map, `L` label the patch, `Delete` clear patch.
 
 ## SysEx format
 

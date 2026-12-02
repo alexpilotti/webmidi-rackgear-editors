@@ -247,47 +247,6 @@ button { font: inherit; color: inherit; }
 
 #app.powered-off .key-led { background: #3a100c !important; box-shadow: none !important; animation: none !important; }
 
-/* ------------------------------------------------------------------ control strip */
-
-.strip .face { height: 64px; padding: 0 14px 0 18px; gap: 6px; }
-.strip-head { width: 300px; display: flex; flex-direction: column; justify-content: center; gap: 3px; height: 46px; background: #e9e6da; border-radius: 1px; padding: 0 8px; box-shadow: inset 0 0 0 1px #b9b5a6; }
-.strip-head-row { display: flex; align-items: center; gap: 8px; }
-.strip-num { font-size: 15px; font-weight: 700; color: #1b1b1b; min-width: 22px; }
-.name-input {
-  flex: 1; min-width: 0;
-  font: inherit; font-size: 14px; font-weight: 600;
-  color: #1b1b1b;
-  background: transparent;
-  border: none;
-  border-bottom: 1px dashed #b0ab99;
-  padding: 1px 0;
-}
-.name-input:focus { outline: none; border-bottom-color: #1b1b1b; }
-.strip-cell {
-  flex: 1;
-  min-width: 0;
-  height: 46px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 0 8px;
-  background: #e9e6da;
-  color: #1b1b1b;
-  border: none;
-  border-radius: 1px;
-  box-shadow: inset 0 0 0 1px #b9b5a6;
-  cursor: pointer;
-  text-align: left;
-}
-.strip-cell:hover { background: #f3f0e6; }
-.strip-cell:last-child { flex: 1.7; cursor: default; }
-.strip-cell.sel { box-shadow: inset 0 0 0 2px #c0281a; }
-.strip-cell.warn .strip-value { color: #b3230f; }
-.strip-title { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: #555; line-height: 1.15; white-space: nowrap; }
-.strip-value { font-size: 14px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-
 /* ------------------------------------------------------------------ MIDI unit */
 
 .led { display: inline-block; width: 9px; height: 5px; border-radius: 1px; flex: none; }
@@ -346,7 +305,8 @@ button { font: inherit; color: inherit; }
 
 .library .face, .mapping .face { padding: 12px 14px 14px 18px; flex-direction: column; align-items: stretch; gap: 8px; }
 .lib-head { display: flex; align-items: baseline; gap: 18px; }
-.lib-head .clear-btn { margin-left: auto; align-self: center; padding: 0 12px; }
+.lib-head .lib-btn { align-self: center; padding: 0 12px; }
+.lib-head .label-btn { margin-left: auto; margin-right: -12px; } /* sits 6px from CLEAR */
 .lib-scroll {
   background: #0b0b0b;
   padding: 6px 8px 8px;
@@ -375,6 +335,11 @@ button { font: inherit; color: inherit; }
 .lib-scroll > .lib-cols { width: calc(50% - 12px); }
 .lib-row { color: #ff6a4d; cursor: pointer; border-radius: 1px; }
 .lib-row .name { color: #f1d9c8; overflow: hidden; text-overflow: ellipsis; }
+.label-input {
+  width: 100%; font: inherit; color: #1a0402; background: #ffd9cf;
+  border: none; outline: 1px solid #1a0402; padding: 0 3px; margin: -1px 0;
+}
+.label-input::placeholder { color: #9b5a4c; font-style: italic; }
 .lib-row .n { color: #ff2a1a; }
 .lib-row .flags { color: var(--led-amber); font-weight: 700; text-align: left !important; }
 .lib-row.blank { opacity: 0.45; }
