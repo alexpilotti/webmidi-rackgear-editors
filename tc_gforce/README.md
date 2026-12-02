@@ -19,6 +19,9 @@ panel modelled on the real G-Force.
   live editing.
 - **.syx files**: load or save the whole User bank. You can also drop a file
   anywhere on the page. The files are the same format as the unit's dump.
+  SAVE .SYX asks for a file name (Chrome, Edge and Opera open the system Save
+  dialog; other browsers ask for a name and save it to the downloads folder)
+  and offers the last name loaded or saved.
 - **Follows the unit**: clicking a preset in the list sends a bank select and
   program change, so the G-Force recalls the same User preset.
 - **Survives reloads**: the bank, including unsent edits, is kept in this
@@ -285,6 +288,7 @@ assembly/index.ts      AssemblyScript block codec  → public/gforcecodec.wasm
 src/codec.ts           wasm loader / wrapper, dump framing
 src/model.ts           User bank and 614-byte preset model, decoded parameters
 src/midi.ts            Web MIDI transport
+src/savefile.ts        SAVE .SYX with a chosen name (shared by all editors)
 src/app.ts             panel logic, modes, librarian
 src/ui/components.ts   wheels, keys, pixel LCD and 5×7 font, LED billboard
 src/ui/screens.ts      LCD pages: Recall, Store, parameter list, Utility, Routing

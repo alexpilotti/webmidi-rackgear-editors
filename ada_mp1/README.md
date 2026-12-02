@@ -119,6 +119,7 @@ simulated unit only.
 | `src/model.ts` | `Program` (11 bytes), `Bank` (128), display tables, factory presets |
 | `src/labels.ts` | editor-only labels as an `F0 7D "MP1L"` message in `.syx` files |
 | `src/midi.ts` | `Mp1Midi`: Web MIDI, request / reply |
+| `src/savefile.ts` | SAVE .SYX with a chosen name (shared by all editors) |
 | `src/app.ts` | panel modes, MIDI flows, librarian, rendering |
 | `src/ui/components.ts` | INPUT jack, static Output Level knob, membrane keys, LED readout |
 | `docs/ADA-MP1-manual-version-1.pdf`, `-version-2.pdf` | owner's manuals (v1: SysEx tables, presets 1–29; v2: 2.x features, 69 presets) |

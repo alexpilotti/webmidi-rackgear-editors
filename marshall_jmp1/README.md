@@ -20,7 +20,10 @@ the JMP-1 itself.
   press again). The MIDI mapping table is edited with MAP or by clicking the
   grid.
 - **Dumps**: receive the full memory, send it back, and load or save `.syx`
-  files. **FACTORY 00–25** loads the 26 factory sounds from the handbook.
+  files. SAVE .SYX asks for a file name (Chrome, Edge and Opera open the
+  system Save dialog; other browsers ask for a name and save it to the
+  downloads folder) and offers the last name loaded or saved.
+  **FACTORY 00–25** loads the 26 factory sounds from the handbook.
 
 ## Running
 
@@ -116,6 +119,7 @@ src/codec.ts           wasm loader / wrapper, .syx splitting
 src/model.ts           Bank (1280-byte stream), Patch, factory sounds
 src/labels.ts          editor-only labels, stored as an extra SysEx message in .syx files
 src/midi.ts            Web MIDI transport
+src/savefile.ts        SAVE .SYX with a chosen name (shared by all editors)
 src/app.ts             panel modes, dump flows, librarian, mapping
 src/ui/components.ts   Data wheel, round LED keys, 7-segment display
 docs/                  handbook PDF, recovered SysEx format, a real dump (samples/)

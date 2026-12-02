@@ -12,6 +12,7 @@ import { Billboard, GraphicLcd, h, Knob, NumberField, PanelKey } from './ui/comp
 import { ROM_BLOCKS, ROM_NAMES } from './rom.ts';
 import { GCARD_BLOCKS, GCARD_NAMES } from './gcard.ts';
 import { infoPage, LCD_H, LCD_W, menuPage, messageBox, paramPage, presetPage, routingPage, selectGrid, textBox, type GridCell, type ListRow } from './ui/screens.ts';
+import { rememberSyxName, saveSyx } from './savefile.ts';
 
 /** Panel modes (owner's manual: Recall, Store, Effects/Edit, Utility). */
 type Mode = 'recall' | 'edit' | 'effects' | 'store' | 'utility' | 'io' | 'tempo' | 'receive' | 'send';
@@ -100,6 +101,9 @@ interface Collect {
   msgs: Uint8Array[];
   timer: number;
 }
+
+/** localStorage key of the last .syx name loaded or saved. */
+const FILE_KEY = 'gforce-filename';
 
 export class App {
   // ---- data
@@ -976,6 +980,7 @@ export class App {
       const bank = new Bank(dump.stream);
       if (this.anyUnsent && !confirm('Replace the editor contents with this file? Changes not sent to the unit will be lost.')) return;
       this.acceptBank(bank, false);
+      rememberSyxName(FILE_KEY, file.name);
       this.status(`Loaded ${file.name}: ${presets(bank.usedCount)}. Use SEND BANK to transfer it to the G-Force.`);
       this.render();
     } catch (e) {
@@ -983,10 +988,14 @@ export class App {
     }
   }
 
-  saveFile(): void {
-    const url = URL.createObjectURL(new Blob([joinMessages(this.bankMessages()) as BlobPart], { type: 'application/octet-stream' }));
-    h('a', { href: url, download: 'tc-gforce-user-bank.syx' }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async saveFile(): Promise<void> {
+    try {
+      const blob = new Blob([joinMessages(this.bankMessages()) as BlobPart], { type: 'application/octet-stream' });
+      const done = await saveSyx(blob, FILE_KEY, 'tc-gforce-user-bank.syx');
+      if (done) this.status(done);
+    } catch (e) {
+      this.error(e as Error);
+    }
   }
 
   // =========================================================================
@@ -1322,7 +1331,7 @@ export class App {
         btn('receive', 'RECEIVE BANK', () => this.receiveBank(), 'Wait for a User bank dump: on the G-Force, Utility → User Bank to MIDI'),
         btn('send', 'SEND BANK', () => void this.sendBank(), 'Send the User bank: on the G-Force, first arm Utility → MIDI to User Bank'),
         btn('load', 'LOAD .SYX', () => this.fileInput.click(), 'Load a G-Force User bank file'),
-        btn('save', 'SAVE .SYX', () => this.saveFile(), 'Save the editor bank as a .syx file'),
+        btn('save', 'SAVE .SYX', () => void this.saveFile(), 'Save the editor bank as a .syx file (you choose the name)'),
         btn('settingsDlg', 'SETTINGS…', () => this.openSettingsDialog(), 'SysEx ID, bank selection and bank size: must match I/O Setup → MIDI on the G-Force'),
         btn('tempoDlg', 'TEMPO…', () => this.openTempoDialog(), 'Tempo to the G-Force: BPM, source, follow MIDI clock')),
       h('div', { class: 'midi-status' }, this.statusEl, this.logEl)), this.ear());

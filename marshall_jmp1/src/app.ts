@@ -7,6 +7,7 @@ import {
   Bank, CHANNELS, FACTORY, MAP_SIZE, PARAMS, PATCH_COUNT, Patch, type Channel, type ParamId,
 } from './model.ts';
 import { cleanLabel, decodeLabels, encodeLabels, LABEL_MAX } from './labels.ts';
+import { rememberSyxName, saveSyx } from './savefile.ts';
 import { h, Knob, LedKey, SevenSeg } from './ui/components.ts';
 
 /** Front-panel modes (handbook pp.2-10). */
@@ -21,6 +22,8 @@ const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const signed2 = (n: number) => (n < 0 ? `-${-n}` : String(n).padStart(2, ' '));
 
+/** localStorage key of the last .syx name loaded or saved. */
+const FILE_KEY = 'jmp1-filename';
 const LABEL_HELP = 'Labels are editor only: the JMP-1 stores no names. They are kept in this browser and saved inside .syx files from SAVE .SYX, but never sent to the unit.';
 
 export class App {
@@ -411,6 +414,7 @@ export class App {
       const msgs = all.filter((m) => this.codec.isJmp1(m));
       if (!msgs.length) throw new Error(`${file.name}: no JMP-1 dump found`);
       this.bank = new Bank(this.codec.decode(msgs[0]));
+      rememberSyxName(FILE_KEY, file.name);
       const labels = all.map(decodeLabels).find((l) => l !== null);
       if (labels) {
         this.names = labels;
@@ -425,12 +429,15 @@ export class App {
   }
 
   /** The dump, followed by the editor-only label message when any label is set (see labels.ts). */
-  saveFile(): void {
+  async saveFile(): Promise<void> {
     const parts: BlobPart[] = [this.codec.encode(this.bank.stream) as BlobPart];
     if (this.names.some((n) => n)) parts.push(encodeLabels(this.names) as BlobPart);
-    const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
-    h('a', { href: url, download: 'marshall-jmp1.syx' }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    try {
+      const done = await saveSyx(new Blob(parts, { type: 'application/octet-stream' }), FILE_KEY, 'marshall-jmp1.syx');
+      if (done) this.status(done);
+    } catch (e) {
+      this.error(e as Error);
+    }
   }
 
   /** Type a label for patch i in its list row: Enter or leaving the field keeps it, Esc cancels. */
@@ -734,7 +741,7 @@ export class App {
         btn('send', 'SEND DUMP', () => this.sendDumpClicked(), 'Send all patches and mapping to the JMP-1 (memory lock off)'),
         btn('factory', 'FACTORY 00–25', () => this.loadFactory(), 'Load the 26 factory sounds from the handbook'),
         btn('load', 'LOAD .SYX', () => this.fileInput.click(), 'Load a JMP-1 dump file'),
-        btn('save', 'SAVE .SYX', () => this.saveFile(), 'Save the editor memory as a JMP-1 dump file')),
+        btn('save', 'SAVE .SYX', () => void this.saveFile(), 'Save the editor memory as a JMP-1 dump file (you choose the name)')),
       h('div', { class: 'midi-status' }, this.statusEl, this.logEl)), this.ear());
   }
 

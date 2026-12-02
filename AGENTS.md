@@ -95,6 +95,14 @@ Rules for all apps:
   from CONNECT. Keep the code identical across apps (only the MIDI class name
   and the "pick the ports" message differ). A new app copies it, and a change
   to one copy goes to all of them.
+- **Saving files.** Every SAVE button lets the user choose the file name,
+  through `saveSyx()` in `src/savefile.ts`: the system Save dialog
+  (`showSaveFilePicker`) where the browser has it, else a name prompt and a
+  download. It offers the last name loaded or saved, kept under a
+  `<app>-filename` localStorage key (`a2-`, `jmp1-`, `gforce-`, `mp1-`); the
+  A2's SAVE PROG instead offers a name built from the program. `savefile.ts`
+  is identical in every app: a new app copies it, and a change to one copy
+  goes to all of them.
 - **Dev server.** The browser pane's `preview_start` with `.claude/launch.json`
   has hung in this environment. Instead, start Vite from the shell in the
   background:

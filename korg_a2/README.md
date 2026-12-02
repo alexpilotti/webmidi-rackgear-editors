@@ -12,6 +12,9 @@ the real A2.
   master volume and threshold. With **LIVE EDIT** ticked, changes go straight to the A2 edit buffer (`40`); it is off each time the page loads, so use SEND EDIT or tick it to hear edits.
   WRITE stores them (`11`), including copying a program to another number.
 - **.syx files**: load or save the whole bank or a single program. You can also drop a file anywhere on the page.
+  Saving asks for a file name: Chrome, Edge and Opera open the system Save dialog; other browsers ask for a name
+  and save it to the downloads folder. SAVE ALL offers the last all-dump name loaded or saved; SAVE PROG offers
+  one made from the program's number and name.
 - **Survives reloads**: the programs, including unsent edits, are kept in this
   browser's `localStorage` (`a2-memory`) and restored when the page reloads.
   Nothing is sent to the A2 on reload. The restored copy may differ from the
@@ -110,6 +113,7 @@ src/sysex.ts           message builders & parsers
 src/program.ts         64-byte program model
 src/effects.ts         44 effect groups, parameters, 97 chains
 src/midi.ts            Web MIDI transport
+src/savefile.ts        saving .syx files with a chosen name (shared by all editors)
 src/app.ts             panel logic, modes, librarian
 src/ui/components.ts   knob, LCD, 7-segment LED
 docs/                  Korg manuals: owner's manual, effect parameter list, chain list

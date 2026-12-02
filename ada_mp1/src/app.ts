@@ -7,6 +7,7 @@ import {
   Bank, CLEAN_TUBE, DIST_TUBE, FACTORY, factoryName, PARAM_BY_ID, Program, PROGRAMS, VOICINGS, type ParamId,
 } from './model.ts';
 import { cleanLabel, decodeLabels, encodeLabels, LABEL_MAX } from './labels.ts';
+import { rememberSyxName, saveSyx } from './savefile.ts';
 import { h, inputJack, MembraneKey, SevenSeg, staticKnob } from './ui/components.ts';
 
 /** Front-panel modes (manual v2 pp.6-11). */
@@ -36,6 +37,8 @@ const TOP_LEGENDS: Partial<Record<ParamId, string>> = {
 
 const LABEL_HELP = 'Labels are editor only: the MP-1 stores no names. They are kept in this browser and saved inside .syx files from SAVE .SYX, but never sent to the unit.';
 
+/** localStorage key of the last .syx name loaded or saved. */
+const FILE_KEY = 'mp1-filename';
 const MAX_BANK = 12;
 const READ_TIMEOUT = 6000;
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
@@ -458,7 +461,7 @@ export class App {
       if (!mem && !cur) throw new Error(`${file.name}: no MP-1 memory or sound found`);
       const labels = all.map(decodeLabels).find((l) => l !== null);
       if (mem) {
-        this.rememberFileName(file.name);
+        rememberSyxName(FILE_KEY, file.name);
         this.bank = new Bank(mem.payload);
         this.bankChannel = mem.channel;
         if (labels) {
@@ -482,48 +485,12 @@ export class App {
   async saveFile(): Promise<void> {
     const parts: BlobPart[] = [this.codec.encode(CMD.all, this.bankChannel ?? this.channel, this.bank.data) as BlobPart];
     if (this.names.some((n) => n)) parts.push(encodeLabels(this.names) as BlobPart);
-    const blob = new Blob(parts, { type: 'application/octet-stream' });
-    const suggested = this.fileName || 'ada-mp1.syx';
-
-    // Chrome, Edge and Opera: the system Save dialog (name and folder).
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
-    if (picker) {
-      try {
-        const handle = await picker({
-          suggestedName: suggested,
-          types: [{ description: 'SysEx file', accept: { 'application/octet-stream': ['.syx'] } }],
-        });
-        const w = await handle.createWritable();
-        await w.write(blob);
-        await w.close();
-        this.rememberFileName(handle.name);
-        this.status(`Saved ${handle.name}.`);
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') this.error(e as Error);
-      }
-      return;
-    }
-
-    // Other browsers (e.g. Firefox): ask for the name, then download it.
-    const typed = prompt('Save as:', suggested);
-    if (typed === null) return;
-    let name = typed.trim().replace(/[\\/:*?"<>|]/g, '_') || suggested;
-    if (!/\.syx$/i.test(name)) name += '.syx';
-    this.rememberFileName(name);
-    const url = URL.createObjectURL(blob);
-    h('a', { href: url, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.status(`Saved ${name} to your downloads.`);
-  }
-
-  /** Last name used to load or save a .syx file, offered next time. */
-  private fileName = '';
-
-  private rememberFileName(name: string): void {
-    this.fileName = name;
     try {
-      localStorage.setItem('mp1-filename', name);
-    } catch { /* storage unavailable */ }
+      const done = await saveSyx(new Blob(parts, { type: 'application/octet-stream' }), FILE_KEY, 'ada-mp1.syx');
+      if (done) this.status(done);
+    } catch (e) {
+      this.error(e as Error);
+    }
   }
 
   /** Type a label for program i in its list row: Enter or leaving the field keeps it, Esc cancels. */
@@ -679,9 +646,6 @@ export class App {
   }
 
   private restore(): void {
-    try {
-      this.fileName = localStorage.getItem('mp1-filename') ?? '';
-    } catch { /* storage unavailable */ }
     const ch = Number(this.settings().channel ?? 0);
     this.channel = Number.isInteger(ch) && ch >= 0 && ch < 16 ? ch : 0;
     try {

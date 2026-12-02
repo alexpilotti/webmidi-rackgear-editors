@@ -13,6 +13,7 @@ import {
   type A2Message,
 } from './sysex.ts';
 import { h, Knob, Lcd, SevenSeg } from './ui/components.ts';
+import { rememberSyxName, saveSyx } from './savefile.ts';
 
 type Mode = 'play' | 'edit' | 'utility' | 'write';
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -32,6 +33,9 @@ const pad = (s: string | number, n: number) => String(s).padStart(n, '0');
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const MEMORY_KEY = 'a2-memory';
+
+/** localStorage key of the last all-dump .syx name loaded or saved. */
+const FILE_KEY = 'a2-filename';
 
 export class App {
   // ---- data
@@ -509,6 +513,7 @@ export class App {
       const all = msgs.find((m) => m.fn === Fn.ALL_DUMP);
       if (all) {
         this.loadAll(decodeAllDump(this.codec, all.body));
+        rememberSyxName(FILE_KEY, file.name);
         this.status(`Loaded 100 programs from ${file.name}. Use SEND ALL to transfer them to the A2.`);
         return;
       }
@@ -527,21 +532,25 @@ export class App {
     }
   }
 
-  private download(bytes: Uint8Array, name: string): void {
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
-    const a = h('a', { href: url, download: name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  /** Save under a name the user chooses (see savefile.ts); key null = always offer `fallback`. */
+  private async save(bytes: Uint8Array, key: string | null, fallback: string): Promise<void> {
+    try {
+      const done = await saveSyx(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), key, fallback);
+      if (done) this.status(done);
+    } catch (e) {
+      this.error(e as Error);
+    }
   }
 
-  saveAll(): void {
+  async saveAll(): Promise<void> {
     if (!this.chainData) return;
-    this.download(buildAllDump(this.codec, this.channel, { chainData: this.chainData, programs: this.programs.map((p) => p.data) }), 'korg-a2-all.syx');
+    await this.save(buildAllDump(this.codec, this.channel, { chainData: this.chainData, programs: this.programs.map((p) => p.data) }), FILE_KEY, 'korg-a2-all.syx');
   }
 
-  saveCurrent(): void {
+  /** A single program: offers a name built from its number and name. */
+  async saveCurrent(): Promise<void> {
     const name = this.prog.name.trim().replace(/[^\w-]+/g, '_') || 'program';
-    this.download(buildProgramDump(this.codec, this.channel, this.prog.data), `a2-${pad(this.current + 1, 3)}-${name}.syx`);
+    await this.save(buildProgramDump(this.codec, this.channel, this.prog.data), null, `a2-${pad(this.current + 1, 3)}-${name}.syx`);
   }
 
   // =========================================================================
@@ -868,8 +877,8 @@ export class App {
           btn('sendCur', 'SEND EDIT', () => this.trySend(() => this.sendEditBuffer()), 'Send the selected program to the A2 edit buffer (SysEx 40)'),
           btn('sendAll', 'SEND ALL', () => void this.sendAll(), 'Send all 100 programs to the A2 (SysEx 4C) — requires a full dump first'),
           btn('load', 'LOAD .SYX', () => this.fileInput.click(), 'Load a .syx file (all-dump or single program)'),
-          btn('saveAll', 'SAVE ALL', () => this.saveAll(), 'Save all programs as a .syx all-dump'),
-          btn('saveCur', 'SAVE PROG', () => this.saveCurrent(), 'Save the selected program as a .syx program dump'),
+          btn('saveAll', 'SAVE ALL', () => void this.saveAll(), 'Save all programs as a .syx all-dump (you choose the name)'),
+          btn('saveCur', 'SAVE PROG', () => void this.saveCurrent(), 'Save the selected program as a .syx program dump (you choose the name)'),
         ),
         h('div', { class: 'midi-status' }, this.statusEl, this.logEl),
       ),
