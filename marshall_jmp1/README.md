@@ -36,6 +36,8 @@ Web MIDI with SysEx needs Chrome, Firefox, Edge or Opera, served from `localhost
 
 1. Connect MIDI OUT → JMP-1 MIDI IN and JMP-1 MIDI OUT → MIDI IN.
 2. Press **CONNECT**, then pick the ports and the JMP-1's MIDI channel.
+   Once the browser has granted MIDI access, reloading the page reconnects to
+   the saved ports by itself.
 3. **Receive:** press **RECEIVE DUMP**, then press **PATCH + VOLUME** together on
    the JMP-1. The unit has no dump request message, so the dump must be started
    from its front panel.
