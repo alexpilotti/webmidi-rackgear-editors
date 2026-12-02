@@ -103,9 +103,12 @@ button { font: inherit; color: inherit; }
 .clip-led { width: 8px; height: 5px; background: #2a0c09; box-shadow: inset 0 0 1px #000, 0 0 0 1px #000; }
 .clip > .silk { position: absolute; left: 0; width: 70px; top: 47px; text-align: center; }
 
-/* INPUT: centred on the Output Level knob (y 54.5); flat fills, no gradients */
-.jack-wrap { left: 171px; top: 3.6px; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 9px; }
-.jack-wrap .silk { line-height: 9px; }
+/* INPUT: centred on the Output Level knob; flat fills, no gradients */
+.jack-wrap { left: 171px; top: 5px; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* INPUT and OUTPUT LEVEL sit in the same 19px band, so the one-line label is level with the middle of the two-line one. */
+.jack-wrap .silk, .out-level .silk.two { height: 19px; line-height: 1.1; display: flex; align-items: center; justify-content: center; }
+/* Jack centre on the knob centre: 5 + 19 + 2 − 3 + 64/2 = 55 = 5 + 19 + 2 + 58/2. */
+.jack-wrap .jack { margin-top: -3px; }
 .jack { width: 64px; height: 64px; display: block; }
 .jack-bezel { fill: #0b0b0c; stroke: #3a3a3c; stroke-width: 0.6; }
 .jack-bezel-in { fill: #000; stroke: #1e1e20; stroke-width: 0.6; }
