@@ -404,6 +404,8 @@ button { font: inherit; color: inherit; }
 }
 .midi-ports .field:nth-of-type(3) select { flex: none; width: 56px; }
 .midi-actions { display: grid; grid-template-columns: repeat(4, 86px); gap: 6px; }
+/* The MIDI settings and the buttons share one top edge, whatever height the browser gives the selects. */
+.midi-ports, .midi-actions { align-self: flex-start; margin-top: 22px; }
 .rack-btn {
   font-size: 9px;
   font-weight: 700;
