@@ -65,7 +65,9 @@ Rules for all apps:
   units, not hardware (the JMP-1, G-Force and MP-1 tests do use dumps recorded
   from real units). Don't claim hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
-  (not in the G-Force editor, whose LCD pages show the values), a MIDI unit and lists. It is laid out at a fixed 1520px width and scaled with
+  (not in the G-Force editor, whose LCD pages show the values, nor in the
+  MP-1 editor, where labels are typed in the list), a MIDI unit and lists.
+  It is laid out at a fixed 1520px width and scaled with
   CSS `zoom`. Text uses the Helvetica font stack. Hardware LEDs keep their real
   colours.
 - **Trademarks.** Brand names are used only to identify the hardware.
@@ -246,11 +248,11 @@ User docs are in `ada_mp1/README.md`. Software 2.x only (2.01 confirmed).
 | `src/model.ts` | `Program` (11 raw bytes), `Bank` (128), display tables, 69 factory presets |
 | `src/midi.ts` | `Mp1Midi`: raw SysEx listener, request / reply via `waitForSysex` |
 | `src/labels.ts` | Editor-only labels as an `F0 7D "MP1L"` message in `.syx` files |
-| `src/ui/components.ts` | `Knob` (Output Level), `MembraneKey` (key + LED), `SevenSeg` (4-character readout) |
+| `src/ui/components.ts` | `inputJack` (bezel, washer, hex nut, collar), `staticKnob` (Output Level, fixed), `MembraneKey` (key + LED), `SevenSeg` (4-character readout) |
 | `docs/ADA-MP1-manual-version-1.pdf` | v1 manual: SysEx tables and display values (§10), presets 1–29 (§6.0); has text |
 | `docs/ADA-MP1-manual-version-2.pdf` | v2 manual: 2.x panel, hidden commands, 69 presets; has text |
 | `docs/SYSEX_FORMAT.md` | The 2.01 format with its evidence |
-| `docs/samples/` | Real 2.01 replies (`08`→`09`, `0A`→`0B`) and the scan log |
+| `docs/samples/` | `default_patches.syx` (all memories after a factory load, 70–128 cleared; the factory-preset reference), `mp1-current-sound.syx` (`08`→`09` reply) and the scan log |
 | `tools/sysex-scan.html` | Standalone read-only scanner used to find the requests |
 
 ### MP-1 rules
@@ -263,11 +265,16 @@ User docs are in `ada_mp1/README.md`. Software 2.x only (2.01 confirmed).
 - **Not in the SysEx data:** the MIDI map (PRGM / MEM), the MIDI channel and
   program names. The UI calls labels "editor only"; labels and settings are in
   `localStorage` (`mp1-names`, `mp1-memory`, `mp1-editor`).
-- **Panel look.** From photos of the original unit (not the later "MP-1
-  Classic"): black panel with white legends; CLIP LEDs in a rising staircase,
-  INPUT, OUTPUT LEVEL (blue cap); the red readout with CLEAN/DIST LEDs on its
-  left, "MIDI PROGRAMMABLE TUBE PREAMP" above and the brand + MP-1 below;
-  ▲▼ stacked; 14 light-blue membrane keys with black LEDs (BANK, 1–9, 0 under
-  a grey band with the edit legends, then MIDI CHNL, PRGM, MEM under a
-  "MIDI MAPPING" bracket); a framed grey-blue EDIT key; a small red STORE key
-  at the far right. No power key (it is on the rear).
+- **Panel look.** From the user's photos of their 2.01 unit (not the later
+  "MP-1 Classic"): black panel with white legends; four CLIP LEDs in a row
+  (INPUT, OD 1, MASTER, EQ, slanted above), INPUT, OUTPUT LEVEL (blue cap);
+  the red readout with CLEAN/DIST on its left, "MIDI PROGRAMMABLE TUBE
+  PREAMP" above in white italics, and the brand + MP-1 (white) below; ▲▼ stacked;
+  14 blue membrane keys with black LEDs: BANK, 0, 1, 2–9, MIDI CHNL, PRGM,
+  MEM. A grey band over 2 … MEM carries the edit legends (OVER DRIVE 1 on 2 …
+  EFFECTS LOOP on 9, CHORUS DEPTH on MIDI CHNL, RATE on PRGM, VOICING on MEM)
+  and widens into a grey tile behind the blue EDIT key. "MIDI PRGM CHANGE"
+  sits under PRGM and MEM. A red STORE key at the far right. No power key
+  (it is on the rear). Every part is placed at its measured position on the
+  photo (`.mp1 .face` children are absolutely positioned in `src/style.css`).
+  OUTPUT LEVEL is not in the SysEx data: drawn flat and not editable.

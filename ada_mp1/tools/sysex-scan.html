@@ -1,0 +1,229 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Alessandro Pilotti -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  ADA MP-1 SysEx scanner (read-only).
+
+  The owner's manual (pp.20-23) leaves several header bytes unclear, so this page tries the
+  combinations of REPORT DIAGNOSTIC STATUS (command 03), which changes nothing on the unit:
+
+    F0 id cc dd 03 xx F7
+      id  ADA identifier: 0D or 00 (the manual prints both)
+      cc  channel: 0-based or 1-based
+      dd  device number: 00-0F
+      xx  checksum: 7-bit two's complement of the data bytes, with or without id, or a plain sum
+
+  It stops at the first SysEx reply, then works out which request caused it by re-sending the
+  recent ones one at a time. With the header found it reads the current sound (GET PARAMETERS,
+  command 07, program 7F) in both plausible layouts. Only commands 03 and 07 are ever sent.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MP-1 SysEx Scan</title>
+    <style>
+      :root { color-scheme: dark; --bg: #141416; --panel: #1f2023; --edge: #34353a; --ink: #e6e6e6; --dim: #8c8f96; --ok: #6fd66f; --warn: #ffb21a; --err: #ff5a40; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      main { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+      h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: 0.04em; text-transform: uppercase; }
+      section { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+      .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+      .dim { color: var(--dim); font-size: 13px; }
+      select, button { font: inherit; color: var(--ink); background: #2a2b30; border: 1px solid #45464d; border-radius: 3px; padding: 5px 8px; }
+      button { cursor: pointer; font-weight: 700; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      #status { font-weight: 700; }
+      .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .out { color: #8fbde6; }
+      #log { height: 380px; overflow: auto; margin: 0; padding: 8px; background: #0d0e10; border: 1px solid var(--edge); font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>ADA MP-1 SysEx scan</h1>
+      <p class="dim">Read-only: sends only read requests (03, 07, 08, 0A), never 09/0B (which write). Quit Pocket MIDI and other MIDI apps first if the ports don't show up.</p>
+      <p class="dim">On the MP-1 first: <b>Memory Protect OFF</b> (it won't answer otherwise) and MIDI CHNL on a single channel, not ALL. The 2.0x layout is <code>F0 0D ch cmd 01 … checksum F7</code> (ADA Depot forum, tested on 2.01).</p>
+      <section>
+        <div class="row">
+          <button id="connect">CONNECT</button>
+          <label class="dim">OUT <select id="out"></select></label>
+          <label class="dim">IN <select id="in"></select></label>
+          <label class="dim">MP-1 channel <select id="ch"></select></label>
+        </div>
+      </section>
+      <section>
+        <div class="row">
+          <button id="work" disabled>READ CURRENT SOUND (08)</button>
+          <button id="bulk" disabled>READ ALL MEMORIES (0A)</button>
+          <button id="scan" disabled>SCAN</button>
+          <button id="stop" disabled>STOP</button>
+          <button id="save" disabled>SAVE LOG + REPLIES</button>
+          <span id="status" class="dim">Not connected.</span>
+        </div>
+      </section>
+      <section><pre id="log"></pre></section>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const hex = (b) => [...b].map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+      const READ_ONLY = new Set([0x03, 0x07, 0x08, 0x0a]);
+      /** 2.0x layout (ADA Depot forum): F0 0D ch cmd 01 payload checksum F7, checksum over every byte after F0. */
+      function build2(ch, cmd, payload = []) {
+        if (!READ_ONLY.has(cmd)) throw new Error('read-only scanner');
+        const data = [0x0d, ch, cmd, 0x01, ...payload];
+        return [0xf0, ...data, (-data.reduce((a, b) => a + b, 0)) & 0x7f, 0xf7];
+      }
+      async function direct(label, bytes, ms) {
+        $('work').disabled = $('bulk').disabled = $('scan').disabled = true;
+        log(`${label}…`, 'warn');
+        status(`${label}…`, 'warn');
+        const got = await ask(bytes, ms);
+        if (got) await sleep(ms); // a bulk dump may come in several messages
+        status(got ? `${label}: reply received. SAVE and send the files back.` : `${label}: no reply. Is Memory Protect off?`, got ? 'ok' : 'err');
+        done();
+      }
+      const st = { access: null, out: null, inp: null, replies: [], lines: [], stop: false, lastReplyAt: 0 };
+      for (let i = 0; i < 16; i++) $('ch').append(new Option(String(i + 1), String(i)));
+
+      function log(text, cls = '') {
+        const line = `${new Date().toISOString().slice(11, 23)}  ${text}`;
+        st.lines.push(line);
+        const d = document.createElement('div');
+        d.textContent = line;
+        if (cls) d.className = cls;
+        $('log').append(d);
+        $('log').scrollTop = $('log').scrollHeight;
+      }
+      const status = (t, cls = 'dim') => { $('status').textContent = t; $('status').className = cls; };
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      /** checksum variants: which data bytes are summed, and whether the result is negated */
+      const CK = {
+        'neg-all': (d) => (-d.reduce((a, b) => a + b, 0)) & 0x7f,
+        'neg-noid': (d) => (-d.slice(1).reduce((a, b) => a + b, 0)) & 0x7f,
+        'sum-all': (d) => d.reduce((a, b) => a + b, 0) & 0x7f,
+        'sum-noid': (d) => d.slice(1).reduce((a, b) => a + b, 0) & 0x7f,
+      };
+      function build(id, cc, dd, cmd, ck) {
+        if (!READ_ONLY.has(cmd[0])) throw new Error('read-only scanner');
+        const data = [id, cc, dd, ...cmd];
+        return [0xf0, ...data, CK[ck](data), 0xf7];
+      }
+      function candidates(ch) {
+        const list = [];
+        for (const id of [0x0d, 0x00])
+          for (const cc of [ch, ch + 1])
+            for (const ck of Object.keys(CK))
+              for (let dd = 0; dd < 16; dd++) list.push({ id, cc, dd, ck });
+        return list;
+      }
+
+      function onMessage(e) {
+        const b = e.data;
+        if (b[0] === 0xf8 || b[0] === 0xfe) return;
+        if (b[0] === 0xf0) {
+          st.replies.push(Uint8Array.from(b));
+          st.lastReplyAt = performance.now();
+          log(`← SysEx REPLY (${b.length} bytes): ${hex(b)}`, 'ok');
+        } else log(`← ${hex(b)}`);
+      }
+      function fill() {
+        for (const [sel, ports] of [[$('out'), st.access.outputs], [$('in'), st.access.inputs]]) {
+          const keep = sel.value;
+          sel.replaceChildren();
+          for (const p of ports.values()) sel.append(new Option(p.name, p.id));
+          if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+        }
+        pick();
+      }
+      function pick() {
+        if (st.inp) st.inp.onmidimessage = null;
+        st.out = st.access.outputs.get($('out').value) ?? null;
+        st.inp = st.access.inputs.get($('in').value) ?? null;
+        if (st.inp) st.inp.onmidimessage = onMessage;
+        $('scan').disabled = $('work').disabled = $('bulk').disabled = !st.out || !st.inp;
+      }
+      $('work').onclick = () => direct('Read current sound (08)', build2(Number($('ch').value), 0x08, [0x7f]), 1500);
+      $('bulk').onclick = () => direct('Read all memories (0A)', build2(Number($('ch').value), 0x0a), 8000);
+      $('connect').onclick = async () => {
+        try {
+          if (!navigator.requestMIDIAccess) throw new Error('Web MIDI is not available in this browser (use Chrome, Firefox, Edge or Opera).');
+          st.access = await navigator.requestMIDIAccess({ sysex: true });
+          st.access.onstatechange = fill;
+          fill();
+          status('Connected. Pick the ports, then SCAN.', 'ok');
+          log('Connected.');
+        } catch (e) { status(e.message, 'err'); log(e.message, 'err'); }
+      };
+      $('out').onchange = pick;
+      $('in').onchange = pick;
+
+      /** Send and wait up to ms for a SysEx reply; true if one arrived. */
+      async function ask(bytes, ms) {
+        const before = st.replies.length;
+        log(`→ ${hex(bytes)}`, 'out');
+        st.out.send(bytes);
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (st.replies.length > before) return true;
+          await sleep(10);
+        }
+        return st.replies.length > before;
+      }
+
+      $('stop').onclick = () => { st.stop = true; };
+      $('scan').onclick = async () => {
+        st.stop = false;
+        $('scan').disabled = true; $('stop').disabled = false;
+        const ch = Number($('ch').value);
+        const list = candidates(ch);
+        log(`Scan: ${list.length} diagnostic requests (03), MP-1 channel ${ch + 1}.`, 'warn');
+        let hit = null;
+        for (let i = 0; i < list.length && !st.stop; i++) {
+          status(`Request ${i + 1} of ${list.length}…`, 'warn');
+          const c = list[i];
+          if (await ask(build(c.id, c.cc, c.dd, [0x03], c.ck), 150)) { hit = i; break; }
+        }
+        if (hit === null && !st.stop) {
+          await sleep(800); // a late reply
+          if (st.replies.length) hit = list.length - 1;
+        }
+        if (hit === null) {
+          status(st.stop ? 'Stopped.' : 'No reply to any request. SAVE LOG and send it back.', st.stop ? 'dim' : 'err');
+          log('No SysEx reply.', 'err');
+          return done();
+        }
+        // The reply may belong to an earlier request: re-send the last few one at a time, slowly.
+        log('Reply received. Finding which request caused it…', 'warn');
+        let found = null;
+        for (let i = Math.max(0, hit - 5); i <= hit && !found; i++) {
+          const c = list[i];
+          if (await ask(build(c.id, c.cc, c.dd, [0x03], c.ck), 700)) found = c;
+        }
+        if (!found) { status('Got a reply but could not repeat it. SAVE LOG and send it back.', 'warn'); return done(); }
+        log(`Header found: id ${hex([found.id])}, channel byte ${hex([found.cc])}, device ${hex([found.dd])}, checksum ${found.ck}.`, 'ok');
+        // Read the current sound: base-parameter layout, then the full list.
+        const getBase = build(found.id, found.cc, found.dd, [0x07, 0x7f, 0x0b, 0x00], found.ck);
+        const getList = build(found.id, found.cc, found.dd, [0x07, 0x7f, 0x0b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], found.ck);
+        const a = await ask(getBase, 1000);
+        const b = a ? false : await ask(getList, 1000);
+        status(a || b ? 'Done: the MP-1 answered GET PARAMETERS. SAVE and send the files back.' : 'Header found, but GET PARAMETERS got no reply. SAVE and send the files back.', a || b ? 'ok' : 'warn');
+        done();
+      };
+      function done() {
+        $('scan').disabled = $('work').disabled = $('bulk').disabled = !st.out || !st.inp; $('stop').disabled = true;
+        $('save').disabled = st.lines.length === 0;
+      }
+      $('save').onclick = () => {
+        const dl = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
+        dl('mp1-scan-log.txt', new Blob([st.lines.join('\n') + '\n'], { type: 'text/plain' }));
+        if (st.replies.length) {
+          const all = new Uint8Array(st.replies.reduce((n, r) => n + r.length, 0));
+          let o = 0;
+          for (const r of st.replies) { all.set(r, o); o += r.length; }
+          dl('mp1-replies.syx', new Blob([all], { type: 'application/octet-stream' }));
+        }
+      };
+    </script>
+  </body>
+</html>
