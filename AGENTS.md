@@ -22,6 +22,7 @@ rack units. Each app lists all of the unit's patches and lets the user edit them
 
 | Folder | Unit | Dev port |
 |---|---|---|
+| `ada_mp1/` | ADA MP-1 MIDI programmable tube preamp | 5180 |
 | `korg_a2/` | Korg A2 Performance Signal Processor | 5178 |
 | `marshall_jmp1/` | Marshall JMP-1 valve MIDI pre-amp | 5179 |
 | `tc_gforce/` | TC Electronic G-Force guitar effects processor | 5181 |
@@ -61,8 +62,8 @@ Rules for all apps:
 - **Guesses are documented.** Anything not stated by the docs is listed under
   "Assumptions to verify on hardware" in the app's README.
 - **No hardware tests yet.** Everything has been tested against simulated
-  units, not hardware (the JMP-1 and G-Force tests do use dumps recorded from
-  real units). Don't claim hardware behaviour is verified.
+  units, not hardware (the JMP-1, G-Force and MP-1 tests do use dumps recorded
+  from real units). Don't claim hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values), a MIDI unit and lists. It is laid out at a fixed 1520px width and scaled with
   CSS `zoom`. Text uses the Helvetica font stack. Hardware LEDs keep their real
@@ -77,11 +78,20 @@ Rules for all apps:
   - Claim only marks known to be registered, such as the brand name.
     Model numbers (A2, JMP-1) are not claimed; they are only "used to identify
     the hardware".
-- **Simulating a unit.** `window.a2` / `window.jmp1` / `window.gforce` expose the `App`. To test
+- **Simulating a unit.** `window.a2` / `window.jmp1` / `window.gforce` / `window.mp1` expose the `App`. To test
   MIDI flows, replace `app.midi.output` with a fake whose `send()` replies
   through `app.midi.handle(bytes)`. For the JMP-1, also set `app.midi.input` so
   RECEIVE DUMP is enabled. Tests in the browser pane leave data in its
   `localStorage`; clear it afterwards.
+- **Reconnecting.** Every app reconnects on page load with the same
+  `autoConnect()` / `portsSummary()` pair in `src/app.ts`, called from
+  the `App` constructor. It queries
+  `navigator.permissions.query({ name: 'midi', sysex: true })` and connects
+  only when the state is `granted`, then restores the saved ports through
+  `refreshPorts()`. It never triggers the permission prompt; that only comes
+  from CONNECT. Keep the code identical across apps (only the MIDI class name
+  and the "pick the ports" message differ). A new app copies it, and a change
+  to one copy goes to all of them.
 - **Dev server.** The browser pane's `preview_start` with `.claude/launch.json`
   has hung in this environment. Instead, start Vite from the shell in the
   background:
@@ -223,3 +233,41 @@ User docs are in `tc_gforce/README.md`.
   dot. Recall shows SELECT / BANK / PRESET boxes and the name in a big font;
   parameter pages show a framed title, a PARAM tab, a ▶ list and a bar graph.
   The billboard is a 14×5 grid of red LEDs showing the preset number.
+
+---
+
+## ADA MP-1 (`ada_mp1/`)
+
+User docs are in `ada_mp1/README.md`. Software 2.x only (2.01 confirmed).
+
+| Path (in `ada_mp1/`) | Role |
+|---|---|
+| `assembly/index.ts` | Frame `F0 0D ch cmd 01 … ck F7` and checksum → `public/mp1codec.wasm` |
+| `src/model.ts` | `Program` (11 raw bytes), `Bank` (128), display tables, 69 factory presets |
+| `src/midi.ts` | `Mp1Midi`: raw SysEx listener, request / reply via `waitForSysex` |
+| `src/labels.ts` | Editor-only labels as an `F0 7D "MP1L"` message in `.syx` files |
+| `src/ui/components.ts` | `Knob` (Output Level), `MembraneKey` (key + LED), `SevenSeg` (4-character readout) |
+| `docs/ADA-MP1-manual-version-1.pdf` | v1 manual: SysEx tables and display values (§10), presets 1–29 (§6.0); has text |
+| `docs/ADA-MP1-manual-version-2.pdf` | v2 manual: 2.x panel, hidden commands, 69 presets; has text |
+| `docs/SYSEX_FORMAT.md` | The 2.01 format with its evidence |
+| `docs/samples/` | Real 2.01 replies (`08`→`09`, `0A`→`0B`) and the scan log |
+| `tools/sysex-scan.html` | Standalone read-only scanner used to find the requests |
+
+### MP-1 rules
+
+- **The v1 manual's SysEx section is wrong for 2.x.** 2.01 answers `08`
+  (current, address `7F`) with `09` and `0A` (all) with `0B`; Overdrive 1 is the
+  first byte. Keep `docs/SYSEX_FORMAT.md` and the tests in sync.
+- **Writes (`09` to `7F`, `0B`) are untested on hardware.** Memory Protect must
+  be OFF (STORE, hold BANK, 8) for replies and loads.
+- **Not in the SysEx data:** the MIDI map (PRGM / MEM), the MIDI channel and
+  program names. The UI calls labels "editor only"; labels and settings are in
+  `localStorage` (`mp1-names`, `mp1-memory`, `mp1-editor`).
+- **Panel look.** From photos of the original unit (not the later "MP-1
+  Classic"): black panel with white legends; CLIP LEDs in a rising staircase,
+  INPUT, OUTPUT LEVEL (blue cap); the red readout with CLEAN/DIST LEDs on its
+  left, "MIDI PROGRAMMABLE TUBE PREAMP" above and the brand + MP-1 below;
+  ▲▼ stacked; 14 light-blue membrane keys with black LEDs (BANK, 1–9, 0 under
+  a grey band with the edit legends, then MIDI CHNL, PRGM, MEM under a
+  "MIDI MAPPING" bracket); a framed grey-blue EDIT key; a small red STORE key
+  at the far right. No power key (it is on the rear).
