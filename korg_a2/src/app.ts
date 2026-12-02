@@ -86,6 +86,7 @@ export class App {
     this.wireKeyboard();
     this.flash('   KORG A2  PERFORMANCE SIGNAL PROCESSOR', 1600);
     this.render();
+    void this.autoConnect();
     setInterval(() => this.tick(), 250);
   }
 
@@ -374,11 +375,34 @@ export class App {
     try {
       await this.midi.connect();
       this.refreshPorts();
-      this.status('MIDI ready. Choose the ports the A2 is connected to.');
+      this.status(this.portsSummary('connected') ?? 'MIDI ready. Choose the ports the A2 is connected to.');
     } catch (e) {
       this.error(e as Error);
     }
   }
+
+  /**
+   * Reconnect on page load when the browser has already granted MIDI with
+   * SysEx, so the saved ports come back without pressing CONNECT. Without a
+   * grant nothing is asked: the permission prompt only appears from CONNECT.
+   */
+  private async autoConnect(): Promise<void> {
+    if (!A2Midi.supported || !navigator.permissions) return;
+    try {
+      const st = await navigator.permissions.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor);
+      if (st.state !== 'granted') return;
+      await this.midi.connect();
+      this.refreshPorts();
+      this.status(this.portsSummary('reconnected') ?? 'MIDI reconnected. Choose the ports the A2 is connected to.');
+    } catch { /* stay disconnected; CONNECT still works */ }
+  }
+
+  private portsSummary(verb: string): string | null {
+    const i = this.inSel.selectedOptions[0], o = this.outSel.selectedOptions[0];
+    if (!this.inSel.value && !this.outSel.value) return null;
+    return `MIDI ${verb}: IN ${this.inSel.value ? i.text : '—'}, OUT ${this.outSel.value ? o.text : '—'}.`;
+  }
+
 
   private refreshPorts(): void {
     const fill = (sel: HTMLSelectElement, ports: { id: string; name: string }[], cur: string | null, saved: string | null) => {

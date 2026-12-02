@@ -35,6 +35,8 @@ Web MIDI with SysEx needs Chrome, Firefox, Edge or Opera, served from `localhost
 1. Connect MIDI OUT → A2 MIDI IN and A2 MIDI OUT → MIDI IN. Set the rear switch to **OUT**, not THRU.
 2. On the A2, go to **UTILITY → MIDI**. Set **EXCLUSIVE ON** (shown in capitals) and note the channel.
 3. In the editor, press **CONNECT**. Pick the IN and OUT ports and set **CH** to the A2's channel.
+   Once the browser has granted MIDI access, reloading the page reconnects to
+   the saved ports by itself.
 4. Press **GET ALL**.
 
 ## Using the panel
