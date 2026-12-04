@@ -188,6 +188,27 @@ test('read plans: BladeEdit\'s 64 + 35 per preset and 11 × 64 + 37 for the setu
   eq(runs([0x8000, 0x8001, 0x8002, 0x8010, 0x9d0f], 2), [{ address: 0x8000, length: 2 }, { address: 0x8002, length: 1 }, { address: 0x8010, length: 1 }, { address: 0x9d0f, length: 1 }]);
 });
 
+test('relay types: setup byte 0 (reads of a real 8B set to 1S 2S, 1P 2S, 1P 2P)', () => {
+  const load = (name: string) => {
+    const m = new Memory();
+    for (const msg of splitSysex(sample(name))) { const d = codec.parse(msg); m.put(d.address, d.data); }
+    return m;
+  };
+  const ss = load('switchblade-8b-relays-1s-2s.syx'), ps = load('switchblade-8b-relays-1p-2s.syx'), pp = load('switchblade-8b-relays-1p-2p.syx');
+  const types = (m: Memory) => [0, 1].map((i) => (m.setup.relayPulse(i) ? 'P' : 'S')).join('');
+  eq([types(ss), types(ps), types(pp)], ['SS', 'PS', 'PP']);
+  // Between 1P 2S and 1P 2P only byte 0 changes. (The first visit to the menu also set byte 282 to 03.)
+  eq(pp.diff(ps), [0x9d0f]);
+  eq(ps.diff(ss), [0x9d0f, 0x9d0f + 282]);
+  // Editing the type touches only its own bit.
+  const m = ss.clone();
+  m.setup.setRelayPulse(0, true);
+  m.setup.setRelayPulse(1, true);
+  eq(m.diff(pp).filter((a) => a !== 0x9d0f + 282), []);
+  m.setup.setRelayPulse(0, false);
+  eq(m.setup.data[0], 0x02);
+});
+
 test('gain table', () => {
   eq([0, 1, 2, 3, 11, 14, 15].map((c) => gainText(c)), ['OFF', '-48dB', '-42dB', '-36dB', '-12dB', '-3dB', '0dB']);
   eq(gainText(15, 6), '+6dB', '16 / SS read 6 dB higher');

@@ -234,6 +234,8 @@ export class Preset {
 // Setup (741 bytes on the 8 / 8B)
 
 export const IO_NAME_LEN = 8;
+/** Relay types (CONTROL OUTPUT CONFIGURATION): bit 0 relay 1, bit 1 relay 2; set = P (pulse), clear = S (steady). Found on a real 8B. */
+const RELAY_TYPES = 0;
 const IN_NAMES = 1;
 const OUT_NAMES = 129;
 const OUT_CHANNELS = 257;
@@ -289,6 +291,15 @@ export class Setup {
   setRemoteAdjust(o: number, on: boolean): void {
     const i = REMADJ + (o >> 3), m = 1 << (o & 7);
     this.data[i] = on ? this.data[i] | m : this.data[i] & ~m;
+  }
+
+  /** True when relay `i` is set to P (pulse), false for S (steady state). */
+  relayPulse(i: number): boolean {
+    return (this.data[RELAY_TYPES] & (1 << i)) !== 0;
+  }
+  setRelayPulse(i: number, pulse: boolean): void {
+    const m = 1 << i;
+    this.data[RELAY_TYPES] = pulse ? this.data[RELAY_TYPES] | m : this.data[RELAY_TYPES] & ~m;
   }
 
   equals(o: Setup): boolean {

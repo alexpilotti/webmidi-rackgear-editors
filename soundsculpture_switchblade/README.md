@@ -86,7 +86,8 @@ Menus:
   channel; program 1–128 or OFF) · CONTROL OUTPUTS (relays 1 and 2, + = on)
   · AUTOSWEEP (OFF, SMOOTH SWEEP, MULTI PAN, ONE SHOT, and the time code).
 - **SETUP**: I/O DEF (input and output names, output MIDI channel, REMADJ)
-  · CONTROLLER (▼ and ▲ controller numbers).
+  · CONTROLLER (▼ and ▲ controller numbers) · RELAY TYPES (`1S  2P`: S steady
+  state or P pulse; DOWN or UP/DOIT switches the one under the cursor).
 - **PRSTMNGR**: not decoded yet; use the unit.
 
 The **matrix** shows every crosspoint of the selected preset. Click one to
@@ -158,9 +159,10 @@ against a simulated unit only.
 - **Autosweep time** is shown as its raw code (1–255); the mapping to 250 ms …
   12.95 s is unknown.
 - **Output MIDI channel** is written as channel − 1, with `0xFF` for none.
-- **Setup bytes not decoded** (0, 273–277, 282–704 and the Smart Insert
+- **Setup bytes not decoded** (273–277, 282–704 and the Smart Insert
   tables) are kept as read. That includes the preset manager, BAL/CUT, the
-  switch time, the relay modes and the unit's own channel.
+  switch time and the unit's own channel. The relay types (byte 0) were
+  found on a real 8B, and their menu is drawn as a photo of it shows.
 - **Switchblade 8**: assumed to share the 8B's map. Only an 8B has been read.
 - **Panel**: drawn from a photo of an 8B. The menu wording is a guess.
 - **PROG and CONTINUOUS LEDs**: the manual doesn't describe them. The editor
@@ -186,5 +188,5 @@ against a simulated unit only.
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (document OMGL0905): 16 × 16, 4 relays, 75 or 125 presets |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (document OMSB8F_130615): 8 × 8, at most 16 connections, 2 relays |
 | `docs/SYSEX_FORMAT.md` | protocol and memory map, with evidence |
-| `docs/samples/` | the first read of a real 8B: `switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin` |
+| `docs/samples/` | reads of a real 8B: the first read (`switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin`) and the relay type reads (`switchblade-8b-relays-1s-2s.syx`, `-1p-2s`, `-1p-2p`) |
 | `tools/sysex-test.html` | read-only hardware test page for every model |

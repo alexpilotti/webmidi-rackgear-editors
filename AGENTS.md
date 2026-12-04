@@ -309,7 +309,7 @@ by the poll and refused until their maps are decoded.
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (16 × 16, 4 relays, 75 or 125 presets); has text |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (8 × 8, at most 16 connections, 2 relays); has text. It names a "Switchblade System Exclusive Command Set" document, not found yet |
 | `docs/SYSEX_FORMAT.md` | The protocol and memory map, recovered from BladeEdit 4.04 by static analysis, with the 8B results |
-| `docs/samples/` | The first read of the user's 8B: log, replies `.syx`, memory image `0x8000`–`0x9FF3` |
+| `docs/samples/` | The first read of the user's 8B (log, replies `.syx`, memory image `0x8000`–`0x9FF3`) and three reads that differ only in the relay types (S/P) |
 | `tools/sysex-test.html` | Standalone read-only test page (sends only `0C`, `12`, `09`, `10`, `04`). Picks the 8B, GL, 8F or ET map from the poll, reads from the first preset to the end of the setup, falls back to `09` when blocks get no answer |
 
 ### Switchblade rules

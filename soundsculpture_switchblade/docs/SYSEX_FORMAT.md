@@ -174,7 +174,7 @@ From the parser at `0x4344B8`–`0x434BDD`. Offsets are from `0x9D0F`.
 
 | Offset | Content |
 |---|---|
-| 0 | Not read by BladeEdit |
+| 0 | Relay types (SETUP → CONTROL OUTPUT CONFIGURATION): bit 0 relay 1, bit 1 relay 2; set = P (pulse), clear = S (steady). Not read by BladeEdit; found on a real 8B (see below) |
 | 1–64 | Input names IN 1–8, 8 characters each (`0x434563`) |
 | 65–128 | Reserved for inputs 9–16; skipped (`0x434612`) |
 | 129–192 | Output names OUT 1–8 |
@@ -183,7 +183,7 @@ From the parser at `0x4344B8`–`0x434BDD`. Offsets are from `0x9D0F`.
 | 278 | ▼ controller CC number (BladeEdit default 7, `0x405BF3`, `0x405C13`) |
 | 279 | ▲ controller CC number (default 0) |
 | 280–281 | Remote-adjust ("final output") flags, one bit per output, bit 0 first (`0x434B94`–`0x434BDB`) |
-| 282–704 | Not read by BladeEdit. Presumably the Preset Manager (20 banks × 10 items), BAL/CUT, switch time, relay S/P modes and the unit's own channel |
+| 282–704 | Not read by BladeEdit. Presumably the Preset Manager (20 banks × 10 items), BAL/CUT, switch time and the unit's own channel. Byte 282 went `00` → `03` on the first visit to CONTROL OUTPUT CONFIGURATION and stayed there (perhaps the last SETUP menu shown, counted from 0) |
 | 705–720 | Smart Insert, two nibbles per entry (`0x4348AA`) |
 | 721–736 | Smart Insert CC numbers, 7 bits (`0x43490B`) |
 | 737–740 | Smart Insert types, four 2-bit fields per byte (`0x434812`) |
@@ -268,6 +268,13 @@ What it showed:
   unknown.
 - **Writes:** the editor's `0A` byte writes, each read back with `09`,
   work on this unit (reported by the user).
+- **Relay types (S/P):** three reads, saved with the editor, of the unit set
+  to `1S 2S`, `1P 2S` and `1P 2P` in CONTROL OUTPUT CONFIGURATION
+  (`samples/switchblade-8b-relays-*.syx`). Setup byte 0 went `00` → `01` →
+  `03`: one bit per relay, set for P. Byte 282 also went `00` → `03` on the
+  first change only, and nothing else changed. On the unit the menu reads
+  `RELAY TYPES` over `1P  2P` (user's photo); the manual calls it CONTROL
+  OUTPUT CONFIGURATION.
 
 ## Open questions for hardware
 
@@ -279,7 +286,8 @@ What it showed:
 - Program change "none": `0xFF` on every empty preset; still to check
   against a preset with a program change set.
 - Autosweep time code → milliseconds.
-- Setup bytes 276 and 282–704 (byte 0 read `00`).
+- Setup bytes 276 and 282–704. Byte 282 = `03` after visiting CONTROL OUTPUT
+  CONFIGURATION: what does it hold?
 - Patch encoding on real patches: the user's unit holds none yet, so a few
   presets with known patches, gains, ▲/▼ and autosweep are needed.
 - Is the BACKUP SAVE dump (SETUP → BACKUP FUNCTIONS) the same memory image,

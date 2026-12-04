@@ -15,9 +15,9 @@ import { CharLcd, h, led, PanelKey } from './ui/components.ts';
  * The preset manager, copy, backup, control output configuration, input configuration
  * and switch time menus are not in the editor: their bytes are not decoded.
  */
-type Menu = 'play' | 'group' | 'name' | 'patch' | 'midiout' | 'relays' | 'sweep' | 'iodef' | 'controller' | 'wait';
+type Menu = 'play' | 'group' | 'name' | 'patch' | 'midiout' | 'relays' | 'sweep' | 'iodef' | 'controller' | 'relaytype' | 'wait';
 const PRESET_MENUS: Menu[] = ['name', 'patch', 'midiout', 'relays', 'sweep'];
-const SETUP_MENUS: Menu[] = ['iodef', 'controller'];
+const SETUP_MENUS: Menu[] = ['iodef', 'controller', 'relaytype'];
 const GROUPS = ['PRSET', 'SETUP', 'PRSTMNGR'];
 
 /** localStorage key of the last .syx name loaded or saved. */
@@ -288,6 +288,10 @@ export class App {
         if (this.field === 0) this.ctlUp = delta > 0;
         else if (this.ctlUp) s.ccUp = clamp(s.ccUp + delta, 0, 127);
         else s.ccDown = clamp(s.ccDown + delta, 0, 127);
+        return this.changed();
+      case 'relaytype':
+        // Two values, so either key switches S <-> P.
+        s.setRelayPulse(this.field, !s.relayPulse(this.field));
         return this.changed();
     }
   }
@@ -1182,6 +1186,12 @@ export class App {
           cursors: [[0, 0, 6], ...Array.from({ length: IO_NAME_LEN }, (_, i) => [1, i, i + 1] as [number, number, number]), [0, 7, 11], [1, 9, 15]],
         };
       }
+      case 'relaytype':
+        return {
+          // As on a real 8B (user's photo): "RELAY TYPES" / "1P  2P", cursor under the letter.
+          lines: ['RELAY TYPES', Array.from({ length: this.spec.relays }, (_, i) => `${i + 1}${s.relayPulse(i) ? 'P' : 'S'}`).join('  ')],
+          cursors: Array.from({ length: this.spec.relays }, (_, i) => [1, 4 * i + 1, 4 * i + 2]),
+        };
       case 'controller':
         return { lines: ['CONTROLLER', `${this.ctlUp ? '▲' : '▼'} ${three(this.ctlUp ? s.ccUp : s.ccDown)}`], cursors: [[1, 0, 1], [1, 2, 5]] };
     }
@@ -1240,10 +1250,10 @@ export class App {
   /** The list's relay column: one toggle per relay, lit when the preset closes it. */
   private relayCell(k: number, p: Preset): HTMLElement {
     return h('span', { class: 'relays' }, ...Array.from({ length: this.spec.relays }, (_, i) => {
-      const on = p.relay(i);
+      const on = p.relay(i), type = this.bank.setup.relayPulse(i) ? 'pulse (P)' : 'steady state (S)';
       const b = h('button', {
         class: `relay-tgl${on ? ' on' : ''}`, text: String(i + 1), 'aria-pressed': String(on),
-        title: `Preset ${k + 1}: relay ${i + 1} ${on ? 'on (closed)' : 'off (open)'}. Double-click to turn it ${on ? 'off' : 'on'}.`,
+        title: `Preset ${k + 1}: relay ${i + 1} ${on ? 'on (closed)' : 'off (open)'}, type ${type} (SETUP → RELAY TYPES). Double-click to turn it ${on ? 'off' : 'on'}.`,
       });
       // A click selects the row as usual; a double-click switches the relay (not naming the preset).
       b.addEventListener('dblclick', (e) => { e.stopPropagation(); this.toggleRelay(k, i); });
@@ -1277,7 +1287,8 @@ export class App {
       const p = this.bank.preset(k);
       const n = p.patches().length;
       const pcs = Array.from({ length: 16 }, (_, o) => p.programChange(o)).filter((v) => v !== null).length;
-      const relays = Array.from({ length: this.spec.relays }, (_, i) => (p.relay(i) ? String(i + 1) : '-')).join('');
+      // The relay types (S/P, setup) are in the signature so the toggles' tooltips follow them.
+      const relays = Array.from({ length: this.spec.relays }, (_, i) => `${p.relay(i) ? i + 1 : '-'}${this.bank.setup.relayPulse(i) ? 'P' : 'S'}`).join('');
       const cells = [String(k + 1), p.name.trimEnd(), n ? String(n) : '—', p.sweepType ? SWEEP_SHORT[p.sweepType] : '', relays, pcs ? String(pcs) : '', this.presetUnsent(k) ? '*' : ''];
       // Rebuild a row only when its text changes: replacing the cells under the pointer
       // between the two clicks of a double-click would stop the browser from firing dblclick.
