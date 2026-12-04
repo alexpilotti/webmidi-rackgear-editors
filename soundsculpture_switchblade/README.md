@@ -142,7 +142,9 @@ what it read from a real 8B.
 ## Assumptions to verify on hardware
 
 Tested on a real 8B (revision 38): poll, revision, block reads, the setup
-layout, empty presets and writing with `0A`. Everything else is tested
+layout, empty presets, writing with `0A`, the relay types (setup byte 0)
+and the relay states (preset byte `0x40`, bit 0 relay 1, bit 1 relay 2;
+other bits are kept). Everything else is tested
 against a simulated unit only.
 
 - **Block writes**: `11` blocks are used from revision 41 (revision 38 writes
@@ -154,8 +156,6 @@ against a simulated unit only.
   filler bytes; what the unit does with it is unknown.
 - **New patches take the first free slot**: the unit's own choice of slot
   is unknown.
-- **Byte `0x40`** is read as the relay states (bit 0 relay 1, bit 1 relay 2,
-  as in the remote `0D` command). Other bits are kept.
 - **Program changes**: `0xFF` = none. The MIDI OUT menu shows the stored value
   + 1. Selecting preset *n* sends program change *n − 1*.
 - **Autosweep time** is shown as its raw code (1–255); the mapping to 250 ms …

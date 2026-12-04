@@ -142,7 +142,7 @@ From the decoder at `0x43784F` and the compare routine at `0x436122`.
 | Offset | Content |
 |---|---|
 | `0x00`–`0x3F` | 32 patch slots × 2 bytes |
-| `0x40` | Preset-wide byte, stored as-is (`0x438438`). Probably the relay states (bit 0 relay 1, bit 1 relay 2, as in `0D`) |
+| `0x40` | Preset-wide byte, stored as-is (`0x438438`). The relay states: bit 0 relay 1, bit 1 relay 2, as in `0D`. Confirmed on a real 8B (see below) |
 | `0x41`–`0x50` | Program change sent to the device on output 1–16 (`0x43859E`; the 8B uses the first 8). BladeEdit's "none" is `0xFF` (`0x438462`) |
 | `0x51`–`0x5C` | Name, 12 ASCII characters, space padded (`0x43645E`–`0x4364BF`) |
 | `0x5D` | Autosweep time; 0 is read as 1 (`0x43897C`–`0x4389A1`) |
@@ -276,6 +276,10 @@ What it showed:
   `RELAY TYPES` over `1P  2P` (user's photo); the manual calls it CONTROL
   OUTPUT CONFIGURATION. Writing byte 0 from the editor changes the types
   shown on the unit (checked by the user).
+- **Relay states:** byte `0x40` of a preset holds them, bit 0 relay 1 and
+  bit 1 relay 2. Relays switched in the editor's list and written with `0A`
+  follow the preset in PLAY on the unit (checked by the user). The unit
+  doesn't switch them in the programming menus.
 
 ## Open questions for hardware
 
@@ -283,7 +287,6 @@ What it showed:
   panel show it?
 - Writes: `0A` per byte works on the 8B (revision 38); `11` block writes
   (revision 41 or later) have not been sent to a unit.
-- Byte `0x40` of a preset: relay bits?
 - Program change "none": `0xFF` on every empty preset; still to check
   against a preset with a program change set.
 - Autosweep time code → milliseconds.
