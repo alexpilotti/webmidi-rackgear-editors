@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Alessandro Pilotti
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Front-panel building blocks: the 2 × 16 character LCD, the panel switches
+// Front-panel building blocks: the 2 × 20 character LCD, the panel switches
 // and LEDs.
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -29,7 +29,7 @@ export class CharLcd {
   private cells: HTMLElement[][] = [];
   onCellClick: (row: number, col: number) => void = () => {};
 
-  constructor(readonly rows = 2, readonly cols = 16) {
+  constructor(readonly rows = 2, readonly cols = 20) {
     const glass = h('div', { class: 'lcd-glass' });
     for (let r = 0; r < rows; r++) {
       const line = h('div', { class: 'lcd-row' });

@@ -196,6 +196,8 @@ button { font: inherit; color: inherit; }
 .led { display: inline-block; width: 9px; height: 5px; border-radius: 1px; flex: none; }
 .led.green { background: #13300d; }
 .led.green.on { background: var(--led-green); box-shadow: 0 0 6px var(--led-green); }
+.led.red { background: #3a0d08; }
+.led.red.on { background: var(--led-red); box-shadow: 0 0 6px var(--led-red); }
 .led.amber { background: #3a2a08; }
 .led.amber.on { background: var(--led-amber); box-shadow: 0 0 6px var(--led-amber); }
 

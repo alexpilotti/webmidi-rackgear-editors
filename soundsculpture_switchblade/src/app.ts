@@ -78,10 +78,10 @@ export class App {
 
   // ---- ui
   readonly midi = new SbMidi();
-  private lcd = new CharLcd(2, 16);
+  private lcd = new CharLcd(2, 20);
   private keys = {} as Record<'mode' | 'select' | 'down' | 'up', PanelKey>;
   private playLed = led('green');
-  private progLed = led('amber');
+  private progLed = led('red');
   private contLed = led('amber');
   private modelNum = h('span', { class: 'sb-num', text: '8B' });
   private matrixEl!: HTMLElement;
@@ -1145,7 +1145,8 @@ export class App {
           cursors: [[0, 0, 2]],
         };
       case 'group':
-        return { lines: ['PRSET SETUP', 'PRSTMNGR'], cursors: [[0, 0, 5], [0, 6, 11], [1, 0, 8]] };
+        // As on a real 8B (user's photo): "PROGRAMMING SELECT" / "PRSET SETUP PRSTMNGR".
+        return { lines: ['PROGRAMMING SELECT', 'PRSET SETUP PRSTMNGR'], cursors: [[1, 0, 5], [1, 6, 11], [1, 12, 20]] };
       case 'name':
         return { lines: ['PRESET NAME', p.name], cursors: Array.from({ length: NAME_LEN }, (_, i) => [1, i, i + 1]) };
       case 'patch': {
@@ -1204,7 +1205,10 @@ export class App {
   private renderDisplay(): void {
     const { lines, cursors } = this.screen();
     if (this.menu === 'group') this.field = this.group;
-    this.lcd.set(lines, cursors[this.field] ?? null);
+    // The unit's cursor is an underscore under one character (user's photos): the first of the item.
+    // The ranges stay whole for clicks on the LCD.
+    const c = cursors[this.field];
+    this.lcd.set(lines, c ? [c[0], c[1], c[1] + 1] : null);
     this.playLed.classList.toggle('on', this.menu === 'play');
     this.modelNum.textContent = this.spec.name.replace(/^Switchblade\s*/, '');
     this.progLed.classList.toggle('on', this.menu !== 'play' && this.menu !== 'wait');

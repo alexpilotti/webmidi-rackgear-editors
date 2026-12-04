@@ -304,7 +304,7 @@ by the poll and refused until their maps are decoded.
 | `assembly/index.ts` | Framing `F0 00 01 18 id …`, nibble packing, request builders, reply parser → `public/sbcodec.wasm` |
 | `src/model.ts` | `ModelSpec` per poll code, `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes), gain table |
 | `src/midi.ts` | `SbMidi`: raw SysEx listener, request / reply via `waitForSysex` |
-| `src/ui/components.ts` | `CharLcd` (2 × 16), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
+| `src/ui/components.ts` | `CharLcd` (2 × 20), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual: setup, menus, Preset Manager, remote commands; has text, so `pdftotext` works. Printed page numbers are cited (PDF page = printed + 1) |
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (16 × 16, 4 relays, 75 or 125 presets); has text |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (8 × 8, at most 16 connections, 2 relays); has text. It names a "Switchblade System Exclusive Command Set" document, not found yet |
@@ -333,9 +333,9 @@ by the poll and refused until their maps are decoded.
 - **Panel look.** From the user's photo of their 8B: black panel with gold
   legends (`--gold`); "BALANCED CONTINUOUS MATRIX ROUTING SYSTEM" in spaced
   italics along the top; the brand on the left in ordinary fonts (no logo
-  artwork); the 2 × 16 yellow-green character LCD (`--lcd-*`) with an
+  artwork); the 2 × 20 yellow-green character LCD (`--lcd-*`) with an
   underscore cursor; square keys DOWN, UP/DOIT, SELECT with └CLEAR┘ under the
-  first two, then MODE apart; the PLAY (green), PROG and CONTINUOUS (amber)
+  first two, then MODE apart; the PLAY (green), PROG (red) and CONTINUOUS (amber)
   LEDs stacked; "Switchblade" slanted and the model number on the right. No
   power switch on the front. The LCD menus follow the manual's MODE order;
   their exact wording is a guess. When PROG and CONTINUOUS light is a guess.

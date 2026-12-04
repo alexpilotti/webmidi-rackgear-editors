@@ -63,7 +63,7 @@ in the editor.
 
 | Control | What it does |
 |---|---|
-| MODE (Tab) | PLAY → group selection (PRSET, SETUP, PRSTMNGR) → the group's menus → PLAY |
+| MODE (Tab) | PLAY → PROGRAMMING SELECT (PRSET, SETUP, PRSTMNGR) → the group's menus → PLAY |
 | SELECT (Enter) | moves the cursor (underscore) to the next item |
 | DOWN / UP/DOIT (↓ / ↑) | change the item under the cursor; in PLAY, select the preset. Gains wrap around: DOWN goes OFF → 0 → −3 dB …, UP goes … −3 → 0 dB → OFF |
 | DOWN + UP/DOIT (Delete) | the menu's clear (CLEAR on the panel): name, all patches, MIDI OUT burst; under PRSET, the whole preset |
@@ -72,11 +72,13 @@ The keys are in the unit's order: DOWN, UP/DOIT, SELECT, then MODE. The three
 LEDs show:
 
 - **PLAY** (green): play mode.
-- **PROG** (amber): lit in the programming menus.
+- **PROG** (red): lit in the programming menus.
 - **CONTINUOUS** (amber): lit when the selected preset has continuous control:
   a patch with a gain range, or autosweep.
 
-Clicking an item on the LCD moves the cursor to it. Typed characters go into
+The LCD has 2 rows of 20 characters, and the cursor is an underscore under the
+first character of the selected item, as on the unit. Clicking an item on the
+LCD moves the cursor to it. Typed characters go into
 names, and ← / → move along them.
 
 Menus:
@@ -165,7 +167,8 @@ against a simulated unit only.
   found on a real 8B, and writing them works there; their menu is drawn as a
   photo of it shows.
 - **Switchblade 8**: assumed to share the 8B's map. Only an 8B has been read.
-- **Panel**: drawn from a photo of an 8B. The menu wording is a guess.
+- **Panel**: drawn from a photo of an 8B. The PROGRAMMING SELECT and RELAY
+  TYPES screens follow photos of the unit; the other menus' wording is a guess.
 - **PROG and CONTINUOUS LEDs**: the manual doesn't describe them. The editor
   lights PROG in the programming menus and CONTINUOUS when the preset has a
   gain range or autosweep.
@@ -184,7 +187,7 @@ against a simulated unit only.
 | `src/midi.ts` | `SbMidi`: Web MIDI, request / reply |
 | `src/savefile.ts` | SAVE .SYX with a chosen name (shared by all editors) |
 | `src/app.ts` | LCD menus, MIDI flows, librarian, rendering |
-| `src/ui/components.ts` | 2 × 16 character LCD, panel switches, LEDs |
+| `src/ui/components.ts` | 2 × 20 character LCD, panel switches, LEDs |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual (document OM8B0905). Pages cited here are the printed ones: PDF page = printed + 1 |
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (document OMGL0905): 16 × 16, 4 relays, 75 or 125 presets |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (document OMSB8F_130615): 8 × 8, at most 16 connections, 2 relays |
