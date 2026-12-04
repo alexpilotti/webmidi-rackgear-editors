@@ -274,7 +274,8 @@ What it showed:
   `03`: one bit per relay, set for P. Byte 282 also went `00` → `03` on the
   first change only, and nothing else changed. On the unit the menu reads
   `RELAY TYPES` over `1P  2P` (user's photo); the manual calls it CONTROL
-  OUTPUT CONFIGURATION.
+  OUTPUT CONFIGURATION. Writing byte 0 from the editor changes the types
+  shown on the unit (checked by the user).
 
 ## Open questions for hardware
 

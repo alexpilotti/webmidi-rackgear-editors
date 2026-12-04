@@ -162,7 +162,8 @@ against a simulated unit only.
 - **Setup bytes not decoded** (273–277, 282–704 and the Smart Insert
   tables) are kept as read. That includes the preset manager, BAL/CUT, the
   switch time and the unit's own channel. The relay types (byte 0) were
-  found on a real 8B, and their menu is drawn as a photo of it shows.
+  found on a real 8B, and writing them works there; their menu is drawn as a
+  photo of it shows.
 - **Switchblade 8**: assumed to share the 8B's map. Only an 8B has been read.
 - **Panel**: drawn from a photo of an 8B. The menu wording is a guess.
 - **PROG and CONTINUOUS LEDs**: the manual doesn't describe them. The editor
