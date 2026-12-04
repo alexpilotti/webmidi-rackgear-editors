@@ -1,0 +1,180 @@
+# Sound Sculpture Switchblade Editor
+
+A browser editor and librarian for the **Sound Sculpture Switchblade**
+MIDI-programmable audio matrix. It talks to the unit over Web MIDI SysEx and
+draws a front panel modelled on the unit, with a patch matrix under it.
+
+- **TypeScript + WebAssembly**: the SysEx codec (framing, nibble packing,
+  requests and replies) is written in AssemblyScript (`assembly/index.ts`) and
+  compiled to `public/sbcodec.wasm`. The UI is plain TypeScript, built with
+  Vite.
+- **Models**: the **Switchblade 8 and 8B** (75 presets, 8 inputs × 8 outputs).
+  FIND UNIT also recognises the GL, 8F and ET by their poll reply, but their
+  memory maps are not decoded yet, so the editor refuses to read them.
+- **Lists all presets**: 1–75, with name, number of patches, autosweep,
+  relays and program changes.
+- **Edits them**: the patch matrix (start and end gain, ▲/▼ controller), the
+  name, the MIDI OUT program changes, the control outputs (relays) and the
+  autosweep. The setup's input and output names, output MIDI channels,
+  remote-adjust flags and controller numbers are edited too.
+- **Reads and writes the unit**: reads the setup and every preset, or one
+  preset. WRITE sends only the bytes that differ from what was read, and reads
+  each one back to check it. LOAD / SAVE .SYX keep the presets and setup in a
+  file.
+
+## Running
+
+```bash
+cd soundsculpture_switchblade
+npm install
+npm run dev      # http://localhost:5173
+npm test         # codec / model tests (Node 22+)
+npm run build    # static site in dist/
+```
+
+Web MIDI with SysEx needs Chrome, Firefox, Edge or Opera, served from `localhost` or HTTPS.
+
+## Using it with the Switchblade
+
+1. Connect MIDI OUT → Switchblade MIDI IN and Switchblade MIDI OUT/THRU → MIDI IN.
+2. Put the unit in **PLAY** mode (green PLAY LED). It answers SysEx only in
+   PLAY or REMOTE (manual p.18).
+3. Press **CONNECT** and pick the ports. Reloading the page later reconnects
+   to the saved ports by itself.
+4. **FIND UNIT** polls MIDI channels 1–16, sets **CH** to the channel that
+   answers and asks the firmware revision (shown under MIDI).
+5. **READ ALL** reads the setup and the 75 presets (about 10 s on firmware
+   with block reads). **READ PRESET** reads the selected one.
+6. Edit. A `*` marks presets that differ from the unit; `SETUP *` marks a
+   changed setup.
+7. **WRITE** writes the changed bytes and checks each one. It is disabled until
+   the unit has been read, so the editor knows what the unit holds.
+8. **PLAY ON UNIT** sends EXIT REMOTE: the unit returns to PLAY on the
+   selected preset.
+9. **SAVE .SYX** asks for a file name: Chrome, Edge and Opera open the system
+   Save dialog (name and folder); other browsers ask for a name and save it to
+   the downloads folder. The last name loaded or saved is offered next time.
+
+Selecting a preset in the list sends a program change to the unit once it has
+been found. A program change from the unit on its channel selects the preset
+in the editor.
+
+## Panel
+
+| Control | What it does |
+|---|---|
+| MODE (Tab) | PLAY → group selection (PRSET, SETUP, PRSTMNGR) → the group's menus → PLAY |
+| SELECT (Enter) | moves the cursor (underscore) to the next item |
+| DOWN / UP/DOIT (↓ / ↑) | change the item under the cursor; in PLAY, select the preset. Gains wrap around: DOWN goes OFF → 0 → −3 dB …, UP goes … −3 → 0 dB → OFF |
+| DOWN + UP/DOIT (Delete) | the menu's clear (CLEAR on the panel): name, all patches, MIDI OUT burst; under PRSET, the whole preset |
+
+The keys are in the unit's order: DOWN, UP/DOIT, SELECT, then MODE. The three
+LEDs show:
+
+- **PLAY** (green): play mode.
+- **PROG** (amber): lit in the programming menus.
+- **CONTINUOUS** (amber): lit when the selected preset has continuous control:
+  a patch with a gain range, or autosweep.
+
+Clicking an item on the LCD moves the cursor to it. Typed characters go into
+names, and ← / → move along them.
+
+Menus:
+
+- **PRSET**: NAME (12 characters) · PATCH (source, destination, start gain,
+  end gain, ▲/▼ when the gains differ) · MIDI OUT (only outputs with a MIDI
+  channel; program 1–128 or OFF) · CONTROL OUTPUTS (relays 1 and 2, + = on)
+  · AUTOSWEEP (OFF, SMOOTH SWEEP, MULTI PAN, ONE SHOT, and the time code).
+- **SETUP**: I/O DEF (input and output names, output MIDI channel, REMADJ)
+  · CONTROLLER (▼ and ▲ controller numbers).
+- **PRSTMNGR**: not decoded yet; use the unit.
+
+The **matrix** shows every crosspoint of the selected preset. Click one to
+edit it on the LCD (cursor on the start gain), then change the gain with
+DOWN / UP/DOIT or ↓ / ↑. The mouse wheel doesn't change gains, so scrolling
+the page can't change them by mistake. A range shows as `start→end` with its controller. A preset holds at
+most 32 patches. Slots the grid cannot show (a second slot for the same
+crosspoint, or a jack the model does not have) are listed under it and kept
+as they are.
+
+Click an **IN** row header or an **OUT** column header to type that jack's
+name (8 characters) in place. The LCD follows on the I/O DEF menu while you
+type. Enter or clicking away keeps the name, and Esc restores the old one.
+Names are part of the setup: a `*` after a header's name, and `SETUP *`
+over the list, mark names not yet written to the unit (once it has been
+read) until you WRITE.
+
+The **list** has NAME PRESET, COPY, PASTE and CLEAR PRESET. To name a preset,
+double-click its row, press N, or use NAME PRESET. Then type in the row (12
+characters); the LCD shows the PRESET NAME menu while you type. Enter or
+clicking away keeps the name, and Esc restores the old one. Unlike the MP-1
+and JMP-1 labels, this is the unit's own preset name: WRITE stores it in the
+unit.
+
+## Protocol
+
+See [`docs/SYSEX_FORMAT.md`](docs/SYSEX_FORMAT.md). In short:
+`F0 00 01 18 id body F7` with `id = 0x20 | channel`. The unit's memory is
+read with `10` (64-byte blocks) or `09` (one byte) and written with `11` or
+`0A`. Data travels as nibbles. Presets are 99 bytes at `0x8000 + 99·k`, and
+the setup is 741 bytes at `0x9D0F`. Sound Sculpture documents only the remote
+commands. The rest was recovered from their BladeEdit 4.04 editor by static
+analysis.
+
+`.syx` files saved here hold `11` block writes of the presets and the setup,
+64 bytes each. LOAD also takes the replies file saved by
+`tools/sysex-test.html`.
+
+`tools/sysex-test.html` is a standalone, read-only test page. It sends only a
+poll, the revision request, reads and EXIT REMOTE. `docs/samples/` holds what
+it read from a real 8B.
+
+## Assumptions to verify on hardware
+
+Tested on a real 8B (revision 38): poll, revision, block reads, the setup
+layout, empty presets and writing with `0A`. Everything else is tested
+against a simulated unit only.
+
+- **Block writes**: `11` blocks are used from revision 41 (revision 38 writes
+  with `0A` per byte, which works). Blocks are 24 bytes, so each message
+  stays within the 61-byte pieces BladeEdit sends. Not yet sent to a unit.
+- **Patch encoding**: the slot layout (gains in one byte, jacks in the next,
+  ▲ bits at `0x5F`) and the gain table come from BladeEdit's code. The unit
+  that was read held no real patches. Preset 1 on that unit (`NONAME`) holds
+  filler bytes; what the unit does with it is unknown.
+- **New patches take the first free slot**: the unit's own choice of slot
+  is unknown.
+- **Byte `0x40`** is read as the relay states (bit 0 relay 1, bit 1 relay 2,
+  as in the remote `0D` command). Other bits are kept.
+- **Program changes**: `0xFF` = none. The MIDI OUT menu shows the stored value
+  + 1. Selecting preset *n* sends program change *n − 1*.
+- **Autosweep time** is shown as its raw code (1–255); the mapping to 250 ms …
+  12.95 s is unknown.
+- **Output MIDI channel** is written as channel − 1, with `0xFF` for none.
+- **Setup bytes not decoded** (0, 273–277, 282–704 and the Smart Insert
+  tables) are kept as read. That includes the preset manager, BAL/CUT, the
+  switch time, the relay modes and the unit's own channel.
+- **Switchblade 8**: assumed to share the 8B's map. Only an 8B has been read.
+- **Panel**: drawn from a photo of an 8B. The menu wording is a guess.
+- **PROG and CONTINUOUS LEDs**: the manual doesn't describe them. The editor
+  lights PROG in the programming menus and CONTINUOUS when the preset has a
+  gain range or autosweep.
+- **PLAY screen**: the photo shows the preset name, `-->` and the preset
+  number on the top line, and `BNKnn` / `ITMnn` (the Preset Manager) below.
+  The editor shows the number and name, then the autosweep and relays,
+  because the Preset Manager isn't decoded yet.
+
+## Files
+
+| Path | Role |
+|---|---|
+| `assembly/index.ts` | framing, nibble packing, builders and parser → `public/sbcodec.wasm` |
+| `src/codec.ts` | wasm loader, command and reply constants, `.syx` splitting |
+| `src/model.ts` | `ModelSpec`, `Memory`, `Preset`, `Setup`, gain table |
+| `src/midi.ts` | `SbMidi`: Web MIDI, request / reply |
+| `src/savefile.ts` | SAVE .SYX with a chosen name (shared by all editors) |
+| `src/app.ts` | LCD menus, MIDI flows, librarian, rendering |
+| `src/ui/components.ts` | 2 × 16 character LCD, panel switches, LEDs |
+| `docs/SYSEX_FORMAT.md` | protocol and memory map, with evidence |
+| `docs/samples/` | the first read of a real 8B: `switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin` |
+| `tools/sysex-test.html` | read-only hardware test page |

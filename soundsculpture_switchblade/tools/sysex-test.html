@@ -1,0 +1,332 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Alessandro Pilotti -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  Sound Sculpture Switchblade SysEx test (read-only).
+
+  Checks the protocol recovered from BladeEdit 4.04 (docs/SYSEX_FORMAT.md) on a real unit:
+
+    F0 00 01 18 id  body  F7          id = 0x20 | (channel - 1)
+
+      0C                     poll           -> L mm         (mm = model, 03 = 8B)
+      12                     revision       -> R vv ...
+      09 a0 a1 a2 a3         read 1 byte    -> I lo hi      (address nibbles low first)
+      10 n3 n2 n1 n0 a3..a0  read n bytes   -> P (h l)*n    (count/address high first)
+      04 pp                  exit remote to preset pp+1 (manual p.19)
+
+  Nothing else is ever sent: no write command (0A, 11), no matrix or relay command.
+  The 8B family keeps preset k at 0x8000 + 99*k and the setup (741 bytes) at 0x9D0F.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Switchblade SysEx Test</title>
+    <style>
+      :root { color-scheme: dark; --bg: #141416; --panel: #1f2023; --edge: #34353a; --ink: #e6e6e6; --dim: #8c8f96; --ok: #6fd66f; --warn: #ffb21a; --err: #ff5a40; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+      h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: 0.04em; text-transform: uppercase; }
+      h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+      section { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+      .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+      .dim { color: var(--dim); font-size: 13px; }
+      select, button { font: inherit; color: var(--ink); background: #2a2b30; border: 1px solid #45464d; border-radius: 3px; padding: 5px 8px; }
+      button { cursor: pointer; font-weight: 700; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      #status { font-weight: 700; }
+      .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .out { color: #8fbde6; }
+      pre { margin: 0; padding: 8px; background: #0d0e10; border: 1px solid var(--edge); font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre-wrap; overflow: auto; }
+      #log { height: 300px; }
+      #decoded { max-height: 420px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Switchblade SysEx test</h1>
+      <p class="dim">Read-only: sends only poll (0C), revision (12), memory reads (09, 10) and EXIT REMOTE (04). Nothing is written to the unit. Put the Switchblade in PLAY mode (green LED) first, and quit other MIDI apps if the ports don't show up.</p>
+      <section>
+        <div class="row">
+          <button id="connect">CONNECT</button>
+          <label class="dim">OUT <select id="out"></select></label>
+          <label class="dim">IN <select id="in"></select></label>
+          <label class="dim">Channel <select id="ch"></select></label>
+        </div>
+      </section>
+      <section>
+        <h2>1 · Find the unit</h2>
+        <div class="row">
+          <button id="poll" disabled>POLL CHANNELS 1–16</button>
+          <button id="rev" disabled>REVISION</button>
+          <span id="unit" class="dim"></span>
+        </div>
+      </section>
+      <section>
+        <h2>2 · Read memory</h2>
+        <div class="row">
+          <label class="dim">Read with
+            <select id="mode">
+              <option value="block">block reads (10), firmware 6.38+</option>
+              <option value="byte">single bytes (09), any firmware</option>
+            </select>
+          </label>
+          <label class="dim">Preset <select id="preset"></select></label>
+          <button id="one" disabled>READ PRESET</button>
+          <button id="setup" disabled>READ SETUP</button>
+          <button id="all" disabled>READ EVERYTHING</button>
+          <button id="stop" disabled>STOP</button>
+        </div>
+      </section>
+      <section>
+        <h2>3 · Back to play</h2>
+        <div class="row">
+          <label class="dim">Preset <select id="exitTo"></select></label>
+          <button id="exit" disabled>EXIT REMOTE (04)</button>
+          <button id="save" disabled>SAVE LOG + DATA</button>
+          <span id="status" class="dim">Not connected.</span>
+        </div>
+      </section>
+      <section><h2>Decoded (layout from BladeEdit, unverified)</h2><pre id="decoded">Nothing read yet.</pre></section>
+      <section><h2>Log</h2><pre id="log"></pre></section>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const hex = (b) => [...b].map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      const PRESETS = 75, PRESET_SIZE = 99, PRESET_BASE = 0x8000;
+      const SETUP_BASE = 0x9d0f, SETUP_SIZE = 741;
+      const MODELS = { 0x01: 'GL (old firmware)', 0x02: 'Switchblade 8', 0x03: 'Switchblade 8B', 0x05: 'Switchblade GL', 0x06: 'Switchblade 8F', 0x07: 'model 7', 0x0b: 'Switchblade ET' };
+      const GAIN_DB = [null, -48, -42, -36, -33, -30, -27, -24, -21, -18, -15, -12, -9, -6, -3, 0];
+      const SWEEP = ['OFF', 'SMOOTH', 'MULTI PAN', 'ONE SHOT'];
+      const SENDABLE = new Set([0x04, 0x09, 0x0c, 0x10, 0x12]);
+
+      const st = { access: null, out: null, inp: null, replies: [], lines: [], stop: false, waiters: [], mem: new Map(), rev: null, model: null };
+      for (let i = 0; i < 16; i++) $('ch').append(new Option(String(i + 1), String(i)));
+      for (let i = 0; i < PRESETS; i++) { $('preset').append(new Option(String(i + 1), String(i))); $('exitTo').append(new Option(String(i + 1), String(i))); }
+
+      function log(text, cls = '') {
+        const line = `${new Date().toISOString().slice(11, 23)}  ${text}`;
+        st.lines.push(line);
+        const d = document.createElement('div');
+        d.textContent = line;
+        if (cls) d.className = cls;
+        $('log').append(d);
+        $('log').scrollTop = $('log').scrollHeight;
+      }
+      const status = (t, cls = 'dim') => { $('status').textContent = t; $('status').className = cls; };
+
+      /** F0 00 01 18 id body F7; only the read-only commands above may be built. */
+      function msg(ch, body) {
+        if (!SENDABLE.has(body[0])) throw new Error('read-only test page');
+        return [0xf0, 0x00, 0x01, 0x18, 0x20 | ch, ...body, 0xf7];
+      }
+      const n4hi = (v) => [(v >> 12) & 15, (v >> 8) & 15, (v >> 4) & 15, v & 15];
+      const readByte = (ch, a) => msg(ch, [0x09, a & 15, (a >> 4) & 15, (a >> 8) & 15, (a >> 12) & 15]);
+      const readBlock = (ch, a, n) => msg(ch, [0x10, ...n4hi(n), ...n4hi(a)]);
+
+      function onMessage(e) {
+        const b = e.data;
+        if (b[0] === 0xf8 || b[0] === 0xfe) return;
+        if (b[0] !== 0xf0) { log(`← ${hex(b)}`); return; }
+        const m = Uint8Array.from(b);
+        st.replies.push(m);
+        const ours = m.length >= 7 && m[1] === 0x00 && m[2] === 0x01 && m[3] === 0x18;
+        const letter = ours ? String.fromCharCode(m[5]) : '?';
+        log(`← ${ours ? `${letter} ` : ''}(${m.length} bytes) ${hex(m.length > 48 ? m.subarray(0, 48) : m)}${m.length > 48 ? ' …' : ''}`, 'ok');
+        const w = st.waiters.findIndex((x) => x.accept(m));
+        if (w >= 0) st.waiters.splice(w, 1)[0].resolve(m);
+      }
+
+      /** Send and wait for a reply that `accept` takes; null after `ms`. */
+      function ask(bytes, accept, ms = 2000, quiet = false) {
+        return new Promise((resolve) => {
+          const waiter = { accept, resolve: (m) => { clearTimeout(t); resolve(m); } };
+          const t = setTimeout(() => { st.waiters.splice(st.waiters.indexOf(waiter), 1); resolve(null); }, ms);
+          st.waiters.push(waiter);
+          if (!quiet) log(`→ ${hex(bytes)}`, 'out');
+          st.out.send(bytes);
+        });
+      }
+      const isReply = (ch, letter) => (m) => m[1] === 0 && m[2] === 1 && m[3] === 0x18 && (m[4] & 15) === ch && m[5] === letter.charCodeAt(0);
+      const nibblePairs = (m) => { const out = []; for (let i = 6; i + 1 < m.length - 1; i += 2) out.push(((m[i] & 15) << 4) | (m[i + 1] & 15)); return out; };
+
+      /** Read `n` bytes from `addr` into st.mem; false on timeout or STOP. */
+      async function readRange(ch, addr, n, label) {
+        const byBlock = $('mode').value === 'block';
+        for (let off = 0; off < n && !st.stop; ) {
+          if (byBlock) {
+            const k = Math.min(64, n - off);
+            let r = null;
+            for (let tries = 0; tries < 2 && !r; tries++) r = await ask(readBlock(ch, addr + off, k), isReply(ch, 'P'));
+            if (!r) { log(`${label}: no P reply at ${(addr + off).toString(16).toUpperCase()}`, 'err'); return false; }
+            const data = nibblePairs(r);
+            if (data.length !== k) log(`${label}: asked ${k} bytes, got ${data.length}`, 'warn');
+            data.slice(0, k).forEach((v, i) => st.mem.set(addr + off + i, v));
+            off += k;
+          } else {
+            let r = null;
+            for (let tries = 0; tries < 2 && !r; tries++) r = await ask(readByte(ch, addr + off), isReply(ch, 'I'), 2000, off > 0 && off % 16 !== 0);
+            if (!r) { log(`${label}: no I reply at ${(addr + off).toString(16).toUpperCase()}`, 'err'); return false; }
+            st.mem.set(addr + off, (r[6] & 15) | ((r[7] & 15) << 4));
+            off += 1;
+          }
+          status(`${label}: ${Math.min(off, n)} / ${n} bytes`, 'warn');
+        }
+        return !st.stop;
+      }
+      const bytesAt = (addr, n) => Array.from({ length: n }, (_, i) => st.mem.get(addr + i));
+
+      function decodePreset(k) {
+        const p = bytesAt(PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE);
+        if (p.some((v) => v === undefined)) return null;
+        const name = String.fromCharCode(...p.slice(0x51, 0x5d)).replace(/[^\x20-\x7e]/g, '·').trimEnd();
+        const lines = [`Preset ${k + 1}  "${name}"`];
+        const inName = (j) => setupName(1 + 8 * j) || `IN ${j + 1}`;
+        const outName = (j) => setupName(129 + 8 * j) || `OUT ${j + 1}`;
+        const db = (c) => (c === 0 ? 'OFF' : `${GAIN_DB[c]} dB`);
+        for (let s = 0; s < 32; s++) {
+          const g = p[2 * s], io = p[2 * s + 1];
+          if (!g) continue;
+          const a = g & 15, b = g >> 4, up = (p[0x5f + (s >> 3)] >> (s & 7)) & 1;
+          const gain = a === b ? db(a) : `${db(a)} → ${db(b)} ${up ? '▲' : '▼'}`;
+          lines.push(`  slot ${String(s + 1).padStart(2)}  ${inName(io & 15).padEnd(8)} → ${outName(io >> 4).padEnd(8)}  ${gain}`);
+        }
+        if (lines.length === 1) lines.push('  (no patches)');
+        const pcs = p.slice(0x41, 0x49).map((v, j) => (v === 0xff ? null : `OUT ${j + 1}: ${v}`)).filter(Boolean);
+        lines.push(`  byte 40 (relays?): ${hex([p[0x40]])}   autosweep: ${SWEEP[p[0x5e]] ?? `? ${p[0x5e]}`}, time code ${p[0x5d]}`);
+        lines.push(`  program changes: ${pcs.length ? pcs.join(', ') : 'none (all FF)'}   raw 41–50: ${hex(p.slice(0x41, 0x51))}`);
+        return lines.join('\n');
+      }
+      function setupName(off) {
+        const b = bytesAt(SETUP_BASE + off, 8);
+        if (b.some((v) => v === undefined)) return '';
+        return String.fromCharCode(...b).replace(/[^\x20-\x7e]/g, '').trim();
+      }
+      function decodeSetup() {
+        const s = bytesAt(SETUP_BASE, SETUP_SIZE);
+        if (s.some((v) => v === undefined)) return null;
+        const names = (from) => Array.from({ length: 8 }, (_, j) => setupName(from + 8 * j) || '—');
+        const ch = s.slice(257, 265).map((v, j) => `OUT ${j + 1}: ${v === 0xff ? 'none' : (v & 15) + 1}`);
+        const final = Array.from({ length: 8 }, (_, j) => ((s[280] >> j) & 1 ? `OUT ${j + 1}` : null)).filter(Boolean);
+        return [
+          'Setup',
+          `  inputs:  ${names(1).join(' | ')}`,
+          `  outputs: ${names(129).join(' | ')}`,
+          `  output MIDI channels: ${ch.join(', ')}`,
+          `  controller CC ▼ ${s[278]}  ▲ ${s[279]}   remote-adjust outputs: ${final.join(', ') || 'none'}`,
+          `  byte 0: ${hex([s[0]])}   bytes 282–704 (not decoded): ${s.slice(282, 705).filter((v) => v !== 0).length} non-zero`,
+        ].join('\n');
+      }
+      function render() {
+        const parts = [];
+        const setup = decodeSetup();
+        if (setup) parts.push(setup);
+        for (let k = 0; k < PRESETS; k++) { const d = decodePreset(k); if (d) parts.push(d); }
+        $('decoded').textContent = parts.join('\n\n') || 'Nothing read yet.';
+      }
+
+      function fill() {
+        for (const [sel, ports] of [[$('out'), st.access.outputs], [$('in'), st.access.inputs]]) {
+          const keep = sel.value;
+          sel.replaceChildren();
+          for (const p of ports.values()) sel.append(new Option(p.name, p.id));
+          if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+        }
+        pick();
+      }
+      function pick() {
+        if (st.inp) st.inp.onmidimessage = null;
+        st.out = st.access.outputs.get($('out').value) ?? null;
+        st.inp = st.access.inputs.get($('in').value) ?? null;
+        if (st.inp) st.inp.onmidimessage = onMessage;
+        idle();
+      }
+      function busy() { for (const id of ['poll', 'rev', 'one', 'setup', 'all', 'exit']) $(id).disabled = true; $('stop').disabled = false; st.stop = false; }
+      function idle() {
+        const ready = !!(st.out && st.inp);
+        for (const id of ['poll', 'rev', 'one', 'setup', 'all', 'exit']) $(id).disabled = !ready;
+        $('stop').disabled = true;
+        $('save').disabled = st.lines.length === 0;
+      }
+      const ch = () => Number($('ch').value);
+
+      $('connect').onclick = async () => {
+        try {
+          if (!navigator.requestMIDIAccess) throw new Error('Web MIDI is not available in this browser (use Chrome, Firefox, Edge or Opera).');
+          st.access = await navigator.requestMIDIAccess({ sysex: true });
+          st.access.onstatechange = fill;
+          fill();
+          status('Connected. Pick the ports, then POLL.', 'ok');
+          log('Connected.');
+        } catch (e) { status(e.message, 'err'); log(e.message, 'err'); }
+      };
+      $('out').onchange = pick;
+      $('in').onchange = pick;
+      $('stop').onclick = () => { st.stop = true; };
+
+      $('poll').onclick = async () => {
+        busy();
+        const found = [];
+        for (let c = 0; c < 16 && !st.stop; c++) {
+          status(`Polling channel ${c + 1}…`, 'warn');
+          const r = await ask(msg(c, [0x0c]), isReply(c, 'L'), 600);
+          if (r) { found.push({ c, model: r[6] }); log(`Channel ${c + 1}: ${MODELS[r[6]] ?? `unknown model ${hex([r[6]])}`}`, 'ok'); }
+        }
+        if (found.length) {
+          $('ch').value = String(found[0].c);
+          st.model = found[0].model;
+          $('unit').textContent = found.map((f) => `${MODELS[f.model] ?? hex([f.model])} on channel ${f.c + 1}`).join(' · ');
+          status('Found. Now REVISION.', 'ok');
+        } else status(st.stop ? 'Stopped.' : 'No answer to the poll. SAVE LOG and send it back.', st.stop ? 'dim' : 'err');
+        idle();
+      };
+      $('rev').onclick = async () => {
+        busy();
+        const r = await ask(msg(ch(), [0x12]), isReply(ch(), 'R'));
+        if (r) {
+          st.rev = r[6];
+          const block = r[6] >= 38;
+          $('mode').value = block ? 'block' : 'byte';
+          $('unit').textContent += `  ·  revision reply ${hex(r.subarray(6, r.length - 1))} (6.${r[6]}?)`;
+          status(`Revision ${r[6]}: ${block ? 'block reads should work' : 'single-byte reads only'}.`, 'ok');
+        } else status('No R reply. SAVE LOG and send it back.', 'err');
+        idle();
+      };
+      async function run(label, steps) {
+        busy();
+        let ok = true;
+        for (const [addr, n, what] of steps) { if (!(ok = await readRange(ch(), addr, n, what))) break; }
+        render();
+        status(ok ? `${label}: done. Check the decoded view, then SAVE.` : st.stop ? 'Stopped.' : `${label}: failed. SAVE LOG and send it back.`, ok ? 'ok' : 'err');
+        idle();
+      }
+      $('one').onclick = () => { const k = Number($('preset').value); run(`Preset ${k + 1}`, [[PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE, `Preset ${k + 1}`]]); };
+      $('setup').onclick = () => run('Setup', [[SETUP_BASE, SETUP_SIZE, 'Setup']]);
+      $('all').onclick = () => run('Everything', [[SETUP_BASE, SETUP_SIZE, 'Setup'], ...Array.from({ length: PRESETS }, (_, k) => [PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE, `Preset ${k + 1}`])]);
+      $('exit').onclick = async () => {
+        const p = Number($('exitTo').value);
+        log(`→ ${hex(msg(ch(), [0x04, p]))}  (exit remote to preset ${p + 1})`, 'out');
+        st.out.send(msg(ch(), [0x04, p]));
+        status(`Sent EXIT REMOTE to preset ${p + 1}.`, 'ok');
+        idle();
+      };
+      $('save').onclick = () => {
+        const dl = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
+        dl('switchblade-test-log.txt', new Blob([st.lines.join('\n') + '\n\n' + $('decoded').textContent + '\n'], { type: 'text/plain' }));
+        if (st.replies.length) {
+          const all = new Uint8Array(st.replies.reduce((n, r) => n + r.length, 0));
+          let o = 0;
+          for (const r of st.replies) { all.set(r, o); o += r.length; }
+          dl('switchblade-replies.syx', new Blob([all], { type: 'application/octet-stream' }));
+        }
+        if (st.mem.size) {
+          // Memory image 0x8000-0x9FF3; bytes not read are left as 00.
+          const img = new Uint8Array(SETUP_BASE + SETUP_SIZE - PRESET_BASE);
+          for (const [a, v] of st.mem) if (a >= PRESET_BASE && a < SETUP_BASE + SETUP_SIZE) img[a - PRESET_BASE] = v;
+          dl('switchblade-8000-9ff3.bin', new Blob([img], { type: 'application/octet-stream' }));
+        }
+      };
+    </script>
+  </body>
+</html>

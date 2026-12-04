@@ -6,6 +6,7 @@
 #   /ada_mp1/        ADA MP-1 editor
 #   /korg_a2/        Korg A2 editor
 #   /marshall_jmp1/  Marshall JMP-1 editor
+#   /soundsculpture_switchblade/  Sound Sculpture Switchblade editor
 #   /tc_gforce/      TC Electronic G-Force editor
 # One-time setup: Settings → Pages → Source: "GitHub Actions".
 
@@ -30,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        app: [ada_mp1, korg_a2, marshall_jmp1, tc_gforce]
+        app: [ada_mp1, korg_a2, marshall_jmp1, soundsculpture_switchblade, tc_gforce]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

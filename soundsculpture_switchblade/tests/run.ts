@@ -1,0 +1,200 @@
+// Copyright (C) 2026 Alessandro Pilotti
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Minimal test runner: node --experimental-strip-types tests/run.ts
+import { readFileSync } from 'node:fs';
+import { CMD, codecFromInstance, isCommand, REPLY, splitSysex, unitId } from '../src/codec.ts';
+import { chunks, gainText, Memory, modelByCode, Preset, presetReads, runs, SB8B } from '../src/model.ts';
+
+let failures = 0;
+const test = (name: string, fn: () => void) => {
+  try {
+    fn();
+    console.log(`  ok  ${name}`);
+  } catch (e) {
+    failures++;
+    console.log(`FAIL  ${name}\n      ${(e as Error).message}`);
+  }
+};
+const eq = (a: unknown, b: unknown, msg = '') => {
+  const sa = JSON.stringify(a), sb = JSON.stringify(b);
+  if (sa !== sb) throw new Error(`${msg} expected ${sb}, got ${sa}`);
+};
+const throws = (fn: () => void, re: RegExp) => {
+  try { fn(); } catch (e) {
+    if (re.test((e as Error).message)) return;
+    throw new Error(`wrong error: ${(e as Error).message}`);
+  }
+  throw new Error('expected an error');
+};
+const hex = (s: string) => Array.from(s.trim().split(/\s+/).map((x) => parseInt(x, 16)));
+const arr = (b: Uint8Array) => Array.from(b);
+const sample = (name: string) => new Uint8Array(readFileSync(new URL(`../docs/samples/${name}`, import.meta.url)));
+
+const wasm = readFileSync(new URL('../public/sbcodec.wasm', import.meta.url));
+const { instance } = await WebAssembly.instantiate(wasm, {});
+const codec = codecFromInstance(instance);
+
+// The real 8B (channel 1, revision 38): every request it answered, from docs/samples/switchblade-8b-read-log.txt.
+test('requests match the ones the 8B answered', () => {
+  eq(arr(codec.command(unitId(0), [CMD.poll])), hex('F0 00 01 18 20 0C F7'));
+  eq(arr(codec.command(unitId(15), [CMD.poll])), hex('F0 00 01 18 2F 0C F7'), 'channel 16');
+  eq(arr(codec.command(unitId(0), [CMD.revision])), hex('F0 00 01 18 20 12 F7'));
+  eq(arr(codec.readBlock(unitId(0), 0x9d0f, 64)), hex('F0 00 01 18 20 10 00 00 04 00 09 0D 00 0F F7'), 'first setup block');
+  eq(arr(codec.readBlock(unitId(0), 0x9fcf, 37)), hex('F0 00 01 18 20 10 00 00 02 05 09 0F 0C 0F F7'), 'last setup block');
+  eq(arr(codec.readBlock(unitId(0), 0x8040, 35)), hex('F0 00 01 18 20 10 00 00 02 03 08 00 04 00 F7'), 'second half of preset 1');
+});
+
+test('read and write builders: nibble order per message (SYSEX_FORMAT.md)', () => {
+  eq(arr(codec.readByte(0x22, 0x9d10)), hex('F0 00 01 18 22 09 00 01 0D 09 F7'), '09: address low nibble first');
+  eq(arr(codec.writeByte(0x22, 0x8051, 0x4e)), hex('F0 00 01 18 22 0A 01 05 00 08 0E 04 F7'), '0A: address and data low first');
+  eq(arr(codec.writeBlock(0x20, 0x8051, Uint8Array.from([0x4e, 0x4f]))),
+    hex('F0 00 01 18 20 11 00 02 08 00 05 01 04 0E 04 0F F7'), '11: count, address and data high first');
+  throws(() => codec.readBlock(0x20, 0x8000, 65), /invalid/);
+  throws(() => codec.writeByte(0x20, 0x10000, 0), /invalid/);
+});
+
+test('builders and parser agree (round trip through the echo a unit sends back)', () => {
+  const w = codec.parse(codec.writeBlock(0x21, 0x9d10, Uint8Array.from([1, 0x80, 0xff])));
+  eq([w.kind, w.id, w.address, w.count, arr(w.data), isCommand(w)], [CMD.writeBlock, 0x21, 0x9d10, 3, [1, 0x80, 0xff], true]);
+  const b = codec.parse(codec.writeByte(0x20, 0xabcd, 0xa5));
+  eq([b.address, arr(b.data)], [0xabcd, [0xa5]]);
+  const r = codec.parse(codec.readBlock(0x20, 0x8063, 64));
+  eq([r.kind, r.address, r.count], [CMD.readBlock, 0x8063, 64]);
+  const one = codec.parse(codec.readByte(0x20, 0x8001));
+  eq([one.kind, one.address], [CMD.readByte, 0x8001]);
+});
+
+test('replies from the 8B parse: L 03, R 26, P blocks', () => {
+  const l = codec.parse(Uint8Array.from(hex('F0 00 01 18 20 4C 03 F7')));
+  eq([l.kind, l.id, arr(l.data), modelByCode(l.data[0])?.name], [REPLY.poll, 0x20, [3], 'Switchblade 8B']);
+  eq(arr(codec.parse(Uint8Array.from(hex('F0 00 01 18 20 52 26 F7'))).data), [38]);
+  const p = codec.parse(Uint8Array.from(hex('F0 00 01 18 20 50 00 00 04 09 04 0E 03 01 F7')));
+  eq([p.kind, arr(p.data), isCommand(p)], [REPLY.block, [0x00, 0x49, 0x4e, 0x31], false]);
+  eq(arr(codec.parse(Uint8Array.from(hex('F0 00 01 18 20 49 0E 04 F7'))).data), [0x4e], 'I: low nibble first');
+});
+
+test('parser rejects malformed messages', () => {
+  throws(() => codec.parse(Uint8Array.from(hex('F0 00 01 19 20 4C 03 F7'))), /not a Switchblade/);
+  throws(() => codec.parse(Uint8Array.from(hex('F0 00 01 18 20 50 01 F7'))), /wrong length/);
+  throws(() => codec.parse(Uint8Array.from(hex('F0 00 01 18 20 50 01 10 F7'))), /invalid data/);
+  throws(() => codec.parse(Uint8Array.from(hex('F0 00 01 18 20 4C 03 00'))), /missing F7/);
+  throws(() => codec.parse(Uint8Array.from(hex('F0 00 01 18 20 11 00 02 08 00 05 01 04 0E F7'))), /wrong length/);
+});
+
+// The memory image read from the user's 8B (0x8000-0x9FF3; 0x9D01-0x9D0E not read).
+const image = sample('switchblade-8b-8000-9ff3.bin');
+const real = new Memory(SB8B, image);
+
+test('8B image: setup names, channels and controllers', () => {
+  const s = real.setup;
+  eq([s.inName(0), s.inName(1), s.inName(2)], ['IN1     ', 'IN2     ', '        ']);
+  eq([s.outName(0), s.outName(1)], ['OUT1    ', 'OUT2    ']);
+  eq(Array.from({ length: 8 }, (_, o) => s.outChannel(o)), Array(8).fill(null));
+  eq([s.ccDown, s.ccUp, s.remoteAdjust(0)], [7, 0, false]);
+});
+
+test('8B image: presets 2-75 are the empty factory presets', () => {
+  for (let k = 1; k < 75; k++) {
+    const p = real.preset(k);
+    eq([p.name, p.patches().length, p.sweepType, p.sweepTime, p.relayByte, p.programChange(0)], [`NOT NAMED ${String(k + 1).padStart(2, '0')}`, 0, 0, 1, 0, null], `preset ${k + 1}`);
+    const fresh = new Uint8Array(99);
+    Preset.fill(fresh, k);
+    eq(arr(p.data), arr(fresh), `preset ${k + 1} bytes = Preset.fill`);
+  }
+});
+
+test('8B image: preset 1 ("NONAME") decodes as stored, extra slots kept', () => {
+  const p = real.preset(0);
+  eq(p.name, 'NONAME      ');
+  const pats = p.patches();
+  eq(pats.length, 29);
+  eq(pats[0], { slot: 1, input: 15, output: 15, start: 15, end: 15, up: false });
+  eq(pats[15], { slot: 18, input: 0, output: 2, start: 0, end: 2, up: false });
+  eq([p.find(0, 2), p.find(15, 15), p.find(0, 0)], [18, 1, -1]);
+});
+
+test('unedited memory: no diff, and a .syx of 11 writes rebuilds it byte for byte', () => {
+  const m = real.clone();
+  eq(m.diff(real), []);
+  const id = unitId(0);
+  const parts: number[] = [];
+  for (const r of m.regions()) for (const c of chunks(r, 64)) parts.push(...codec.writeBlock(id, c.address, m.image.slice(c.address - m.start, c.address - m.start + c.length)));
+  const back = new Memory();
+  back.image.fill(0x55);
+  for (const msg of splitSysex(Uint8Array.from(parts))) {
+    const d = codec.parse(msg);
+    back.put(d.address, d.data);
+  }
+  eq(back.diff(real), []);
+  eq(back.image[0x1d01], 0x55, 'the 14-byte gap is not in the file');
+});
+
+test('the test page\'s replies file reloads through its echoed requests', () => {
+  const msgs = splitSysex(sample('switchblade-8b-replies.syx'));
+  const mem = new Memory();
+  let pending = -1, stored = 0;
+  for (const m of msgs) {
+    const d = codec.parse(m);
+    if (d.kind === CMD.readBlock) pending = d.address;
+    else if (d.kind === REPLY.block && pending >= 0) {
+      stored += mem.put(pending, d.data);
+      pending = -1;
+    }
+  }
+  eq(stored, 75 * 99 + 741);
+  eq(mem.diff(real), []);
+});
+
+test('patch edits change only the bytes they own', () => {
+  const m = new Memory();
+  const p = m.preset(4);
+  eq(p.setPatch(0, 1, 15, 15, false), true);
+  eq(arr(p.data.subarray(0, 2)), [0xff, 0x10], 'IN 1 → OUT 2 at 0 dB in slot 1');
+  p.setPatch(1, 0, 1, 15, true); // −48 → 0 dB on ▲
+  eq([arr(p.data.subarray(2, 4)), p.data[0x5f]], [[0xf1, 0x01], 0x02]);
+  p.setPatch(0, 1, 11, 11, false);
+  eq(p.data[0], 0xbb, 'same crosspoint reuses its slot');
+  p.setPatch(0, 1, 0, 0, false);
+  eq([arr(p.data.subarray(0, 2)), p.find(0, 1)], [[0, 0], -1]);
+  eq(p.setPatch(3, 3, 15, 15, false) && p.find(3, 3), 0, 'freed slot is reused');
+  eq(m.diff(new Memory()).map((a) => a - m.presetAddress(4)), [0, 1, 2, 3, 0x5f], 'only slot bytes and the ▲ bits differ');
+  for (let s = 0; s < 32; s++) p.setPatch(s % 8, Math.floor(s / 8) + 4, 15, 15, false);
+  eq(p.setPatch(7, 7, 15, 15, false), false, 'a 33rd patch does not fit');
+});
+
+test('names, program changes, relays and sweep', () => {
+  const m = real.clone();
+  const p = m.preset(2);
+  p.name = 'CLEAN Ü TOOLONGNAME';
+  eq(p.name, 'CLEAN   TOOL');
+  p.setProgramChange(1, 4);
+  p.setRelay(1, true);
+  p.sweepType = 2;
+  p.sweepTime = 0;
+  eq([p.programChange(1), p.relayByte, p.sweepType, p.sweepTime], [4, 2, 2, 1]);
+  m.setup.setOutChannel(1, 3);
+  m.setup.setOutName(1, 'AMP LEFT+');
+  eq([m.setup.outChannel(1), m.setup.outName(1)], [3, 'AMP LEFT']);
+  const base = m.presetAddress(2);
+  // 'N' at name offset 4 is the same in both names.
+  eq(m.diff(real).filter((a) => a < 0x9d0f).map((a) => a - base), [0x40, 0x42, 0x51, 0x52, 0x53, 0x54, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5e]);
+});
+
+test('read plans: BladeEdit\'s 64 + 35 per preset and 11 × 64 + 37 for the setup', () => {
+  eq(presetReads(real, 0).map((r) => [r.address, r.length]), [[0x8000, 64], [0x8040, 35]]);
+  const setup = chunks(real.regions()[1], 64);
+  eq([setup.length, setup[10].length, setup[11].length, setup[11].address], [12, 64, 37, 0x9fcf]);
+  eq(runs([0x8000, 0x8001, 0x8002, 0x8010, 0x9d0f], 2), [{ address: 0x8000, length: 2 }, { address: 0x8002, length: 1 }, { address: 0x8010, length: 1 }, { address: 0x9d0f, length: 1 }]);
+});
+
+test('gain table', () => {
+  eq([0, 1, 2, 3, 11, 14, 15].map((c) => gainText(c)), ['OFF', '-48dB', '-42dB', '-36dB', '-12dB', '-3dB', '0dB']);
+  eq(gainText(15, 6), '+6dB', '16 / SS read 6 dB higher');
+});
+
+if (failures) {
+  console.log(`\n${failures} test(s) failed`);
+  process.exit(1);
+}
+console.log('\nall tests passed');

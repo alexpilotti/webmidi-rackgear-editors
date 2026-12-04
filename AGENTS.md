@@ -25,6 +25,7 @@ rack units. Each app lists all of the unit's patches and lets the user edit them
 | `ada_mp1/` | ADA MP-1 MIDI programmable tube preamp | 5180 |
 | `korg_a2/` | Korg A2 Performance Signal Processor | 5178 |
 | `marshall_jmp1/` | Marshall JMP-1 valve MIDI pre-amp | 5179 |
+| `soundsculpture_switchblade/` | Sound Sculpture Switchblade audio matrix | 5182 |
 | `tc_gforce/` | TC Electronic G-Force guitar effects processor | 5181 |
 
 ## Shared conventions
@@ -62,11 +63,13 @@ Rules for all apps:
 - **Guesses are documented.** Anything not stated by the docs is listed under
   "Assumptions to verify on hardware" in the app's README.
 - **No hardware tests yet.** Everything has been tested against simulated
-  units, not hardware (the JMP-1, G-Force and MP-1 tests do use dumps recorded
-  from real units). Don't claim hardware behaviour is verified.
+  units, not hardware (the JMP-1, G-Force, MP-1 and Switchblade tests do use dumps
+  recorded from real units, and Switchblade `0A` writes work on the user's
+  8B). Don't claim other hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values, nor in the
-  MP-1 and JMP-1 editors, where labels are typed in the list), a MIDI unit
+  MP-1 and JMP-1 editors, where labels are typed in the list; the Switchblade
+  editor has a patch matrix in its place), a MIDI unit
   and lists.
   It is laid out at a fixed 1520px width and scaled with
   CSS `zoom`. Text uses the Helvetica font stack. Hardware LEDs keep their real
@@ -81,7 +84,7 @@ Rules for all apps:
   - Claim only marks known to be registered, such as the brand name.
     Model numbers (A2, JMP-1) are not claimed; they are only "used to identify
     the hardware".
-- **Simulating a unit.** `window.a2` / `window.jmp1` / `window.gforce` / `window.mp1` expose the `App`. To test
+- **Simulating a unit.** `window.a2` / `window.jmp1` / `window.gforce` / `window.mp1` / `window.switchblade` expose the `App`. To test
   MIDI flows, replace `app.midi.output` with a fake whose `send()` replies
   through `app.midi.handle(bytes)`. For the JMP-1, also set `app.midi.input` so
   RECEIVE DUMP is enabled. Tests in the browser pane leave data in its
@@ -99,7 +102,7 @@ Rules for all apps:
   through `saveSyx()` in `src/savefile.ts`: the system Save dialog
   (`showSaveFilePicker`) where the browser has it, else a name prompt and a
   download. It offers the last name loaded or saved, kept under a
-  `<app>-filename` localStorage key (`a2-`, `jmp1-`, `gforce-`, `mp1-`); the
+  `<app>-filename` localStorage key (`a2-`, `jmp1-`, `gforce-`, `mp1-`, `sb-`); the
   A2's SAVE PROG instead offers a name built from the program. `savefile.ts`
   is identical in every app: a new app copies it, and a change to one copy
   goes to all of them.
@@ -287,3 +290,50 @@ User docs are in `ada_mp1/README.md`. Software 2.x only (2.01 confirmed).
   (it is on the rear). Every part is placed at its measured position on the
   photo (`.mp1 .face` children are absolutely positioned in `src/style.css`).
   OUTPUT LEVEL is not in the SysEx data: drawn flat and not editable.
+
+---
+
+## Sound Sculpture Switchblade (`soundsculpture_switchblade/`)
+
+User docs are in `soundsculpture_switchblade/README.md`. The 8 and 8B memory
+map is known; the user owns an 8B (revision 38). Other models are detected
+by the poll and refused until their maps are decoded.
+
+| Path (in `soundsculpture_switchblade/`) | Role |
+|---|---|
+| `assembly/index.ts` | Framing `F0 00 01 18 id …`, nibble packing, request builders, reply parser → `public/sbcodec.wasm` |
+| `src/model.ts` | `ModelSpec` per poll code, `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes), gain table |
+| `src/midi.ts` | `SbMidi`: raw SysEx listener, request / reply via `waitForSysex` |
+| `src/ui/components.ts` | `CharLcd` (2 × 16), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
+| `docs/SYSEX_FORMAT.md` | The protocol and memory map, recovered from BladeEdit 4.04 by static analysis, with the 8B results |
+| `docs/samples/` | The first read of the user's 8B: log, replies `.syx`, memory image `0x8000`–`0x9FF3` |
+| `tools/sysex-test.html` | Standalone read-only test page (sends only `0C`, `12`, `09`, `10`, `04`) |
+
+### Switchblade rules
+
+- **The format is reverse-engineered, not documented.** The manual documents
+  only the remote commands. Everything else comes from static analysis of
+  Sound Sculpture's BladeEdit 4.04 (never run); keep `docs/SYSEX_FORMAT.md`
+  and the tests in sync with any change. BladeEdit and the 8B manual are not
+  in the repository.
+- **Never send `3E` / `3F`** (firmware upload, magic `6C 2B 3C 4D`) or any
+  command the editor does not need. The editor builds only `04`, `09`, `0A`,
+  `0C`, `10`, `11`, `12` and program changes.
+- **The unit echoes every message** before its reply. Replies are matched by
+  their letter (`L`, `R`, `I`, `P`); echoes carry a command byte (< `0x40`).
+- **Reads:** `10` blocks from revision 38, else `09` per byte. **Writes:**
+  only the bytes that differ from what was last read, `11` in 24-byte blocks
+  from revision 41, else `0A` per byte, each read back and checked. `0A`
+  writes work on the user's 8B (revision 38); `11` writes are untested.
+  WRITE stays disabled until the unit is read.
+- **Files:** `.syx` files hold `11` block writes of the presets and setup. LOAD
+  also accepts the test page's replies file (echoed `10` + `P`).
+- **Panel look.** From the user's photo of their 8B: black panel with gold
+  legends (`--gold`); "BALANCED CONTINUOUS MATRIX ROUTING SYSTEM" in spaced
+  italics along the top; the brand on the left in ordinary fonts (no logo
+  artwork); the 2 × 16 yellow-green character LCD (`--lcd-*`) with an
+  underscore cursor; square keys DOWN, UP/DOIT, SELECT with └CLEAR┘ under the
+  first two, then MODE apart; the PLAY (green), PROG and CONTINUOUS (amber)
+  LEDs stacked; "Switchblade" slanted and the model number on the right. No
+  power switch on the front. The LCD menus follow the manual's MODE order;
+  their exact wording is a guess. When PROG and CONTINUOUS light is a guess.
