@@ -218,12 +218,22 @@ The manual says the unit only answers SysEx in PLAY or REMOTE mode
 
 These need their own decoding before the editor can support them.
 
+The 8F manual (`Switchblade_8F_Manual.pdf`, document OMSB8F_130615) agrees
+with BladeEdit's 16 slots: "Maximum simultaneous connections 16" (p.27). It
+also gives 8 × 8 jacks, 2 relays, 3 autosweep LFOs, 8 controllers per preset
+and a USB port that takes the same commands as MIDI. It gives no preset count.
+For the full command set it points to a separate Sound Sculpture document,
+"Switchblade System Exclusive Command Set" (p.25), once on
+soundsculpture.com/support/downloads.htm. That site is gone and no copy has
+been found; it would replace much of the reverse engineering here.
+
 ## Results from a real 8B
 
 `tools/sysex-test.html` is a standalone, read-only page. It sends only `0C`,
 `12`, `09`, `10` and `04`, decodes the setup and presets with the layout
 above, and saves the log, the raw replies and a memory image of
-`0x8000`–`0x9FF3`. The user's 8B was read with it; the files are in
+`0x8000`–`0x9FF3`. (It now also reads the GL, 8F and ET, using the maps
+above for each model.) The user's 8B was read with it; the files are in
 `samples/`:
 
 - `switchblade-8b-read-log.txt`: the session log and the decoded view

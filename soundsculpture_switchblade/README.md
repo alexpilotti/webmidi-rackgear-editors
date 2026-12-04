@@ -126,8 +126,13 @@ analysis.
 `tools/sysex-test.html`.
 
 `tools/sysex-test.html` is a standalone, read-only test page. It sends only a
-poll, the revision request, reads and EXIT REMOTE. `docs/samples/` holds what
-it read from a real 8B.
+poll, the revision request, reads and EXIT REMOTE. It picks the memory map
+from the model that answers the poll (8, 8B, GL, 8F or ET), reads everything
+from the first preset to the end of the setup, and saves the log, the replies
+and a memory image named by model and address range. If the unit doesn't
+answer block reads, it goes on a byte at a time. It is meant for collecting
+reads from the models the editor doesn't support yet. `docs/samples/` holds
+what it read from a real 8B.
 
 ## Assumptions to verify on hardware
 
@@ -176,6 +181,8 @@ against a simulated unit only.
 | `src/app.ts` | LCD menus, MIDI flows, librarian, rendering |
 | `src/ui/components.ts` | 2 × 16 character LCD, panel switches, LEDs |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual (document OM8B0905). Pages cited here are the printed ones: PDF page = printed + 1 |
+| `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (document OMGL0905): 16 × 16, 4 relays, 75 or 125 presets |
+| `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (document OMSB8F_130615): 8 × 8, at most 16 connections, 2 relays |
 | `docs/SYSEX_FORMAT.md` | protocol and memory map, with evidence |
 | `docs/samples/` | the first read of a real 8B: `switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin` |
-| `tools/sysex-test.html` | read-only hardware test page |
+| `tools/sysex-test.html` | read-only hardware test page for every model |

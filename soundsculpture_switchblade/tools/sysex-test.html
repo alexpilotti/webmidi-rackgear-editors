@@ -15,7 +15,13 @@
       04 pp                  exit remote to preset pp+1 (manual p.19)
 
   Nothing else is ever sent: no write command (0A, 11), no matrix or relay command.
-  The 8B family keeps preset k at 0x8000 + 99*k and the setup (741 bytes) at 0x9D0F.
+
+  Memory maps (from BladeEdit; only the 8B's is confirmed on hardware), picked from the poll reply:
+    8 / 8B   presets 99 bytes from 0x8000, setup 741 bytes at 0x9D0F    image 0x8000-0x9FF3
+    GL       presets 99 bytes from 0x8000, setup 816 bytes at 0xBBA0    image 0x8000-0xBECF
+    8F       presets 127 bytes from 0x0000, setup 1101 bytes at 0x3C43  image 0x0000-0x408F
+    ET       presets 199 bytes from 0x0000, setup 949 bytes at 0xEC43   image 0x0000-0xEFF7
+  READ EVERYTHING reads the whole image range, so the preset count need not be known.
 -->
 <html lang="en">
   <head>
@@ -44,7 +50,8 @@
   <body>
     <main>
       <h1>Switchblade SysEx test</h1>
-      <p class="dim">Read-only: sends only poll (0C), revision (12), memory reads (09, 10) and EXIT REMOTE (04). Nothing is written to the unit. Put the Switchblade in PLAY mode (green LED) first, and quit other MIDI apps if the ports don't show up.</p>
+      <p class="dim">Read-only: sends only poll (0C), revision (12), memory reads (09, 10) and EXIT REMOTE (04). Nothing is written to the unit. Works with the Switchblade 8, 8B, GL, 8F and ET. Put the Switchblade in PLAY mode (green LED) first, and quit other MIDI apps if the ports don't show up.</p>
+      <p class="dim">Steps: CONNECT, pick the ports, POLL, REVISION, READ EVERYTHING (from a few seconds up to 15 minutes on older firmware), EXIT REMOTE, then SAVE LOG + DATA and send back all the files it saves. It helps a lot if some presets hold patches, names, relays and MIDI program changes that you can describe (for example "preset 3: IN 1 → OUT 2 at −6 dB, relay 1 on").</p>
       <section>
         <div class="row">
           <button id="connect">CONNECT</button>
@@ -66,7 +73,7 @@
         <div class="row">
           <label class="dim">Read with
             <select id="mode">
-              <option value="block">block reads (10), firmware 6.38+</option>
+              <option value="block">block reads (10), newer firmware</option>
               <option value="byte">single bytes (09), any firmware</option>
             </select>
           </label>
@@ -86,7 +93,7 @@
           <span id="status" class="dim">Not connected.</span>
         </div>
       </section>
-      <section><h2>Decoded (layout from BladeEdit, unverified)</h2><pre id="decoded">Nothing read yet.</pre></section>
+      <section><h2>Decoded (layout from BladeEdit; only the 8B's is confirmed)</h2><pre id="decoded">Nothing read yet.</pre></section>
       <section><h2>Log</h2><pre id="log"></pre></section>
     </main>
     <script>
@@ -94,16 +101,30 @@
       const hex = (b) => [...b].map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-      const PRESETS = 75, PRESET_SIZE = 99, PRESET_BASE = 0x8000;
-      const SETUP_BASE = 0x9d0f, SETUP_SIZE = 741;
       const MODELS = { 0x01: 'GL (old firmware)', 0x02: 'Switchblade 8', 0x03: 'Switchblade 8B', 0x05: 'Switchblade GL', 0x06: 'Switchblade 8F', 0x07: 'model 7', 0x0b: 'Switchblade ET' };
+      /** Memory maps from BladeEdit. family '8b' decodes like the 8B; the rest are only saved raw. */
+      const MAP_8B = { slug: '8b', family: '8b', ports: 8, presets: 75, presetSize: 99, presetBase: 0x8000, nameAt: 0x51, setupBase: 0x9d0f, setupSize: 741, inNames: 1, outNames: 129, channels: 257 };
+      const MAP_GL = { slug: 'gl', family: '8b', ports: 16, presets: 125, presetSize: 99, presetBase: 0x8000, nameAt: 0x51, setupBase: 0xbba0, setupSize: 816, inNames: 0x70, outNames: 0xf0, channels: 0x170 };
+      const MAP_8F = { slug: '8f', family: 'raw', ports: 8, presets: 121, presetSize: 127, presetBase: 0, nameAt: 0x41, setupBase: 0x3c43, setupSize: 17 * 64 + 13 };
+      const MAP_ET = { slug: 'et', family: 'raw', ports: 16, presets: 299, presetSize: 199, presetBase: 0, nameAt: 0x81, setupBase: 0xec43, setupSize: 14 * 64 + 53 };
+      const MAPS = { 0x01: { ...MAP_GL, slug: 'gl-old' }, 0x02: { ...MAP_8B, slug: '8' }, 0x03: MAP_8B, 0x05: MAP_GL, 0x06: MAP_8F, 0x0b: MAP_ET };
+      let M = MAP_8B;
+      const imgStart = () => M.presetBase, imgEnd = () => M.setupBase + M.setupSize; // end exclusive
+      const h4 = (v) => v.toString(16).toUpperCase().padStart(4, '0');
       const GAIN_DB = [null, -48, -42, -36, -33, -30, -27, -24, -21, -18, -15, -12, -9, -6, -3, 0];
       const SWEEP = ['OFF', 'SMOOTH', 'MULTI PAN', 'ONE SHOT'];
       const SENDABLE = new Set([0x04, 0x09, 0x0c, 0x10, 0x12]);
 
-      const st = { access: null, out: null, inp: null, replies: [], lines: [], stop: false, waiters: [], mem: new Map(), rev: null, model: null };
+      const st = { access: null, out: null, inp: null, replies: [], lines: [], stop: false, waiters: [], mem: new Map(), rev: null, model: null, sawBlock: false };
       for (let i = 0; i < 16; i++) $('ch').append(new Option(String(i + 1), String(i)));
-      for (let i = 0; i < PRESETS; i++) { $('preset').append(new Option(String(i + 1), String(i))); $('exitTo').append(new Option(String(i + 1), String(i))); }
+      function presetOptions() {
+        // EXIT REMOTE takes 00-7C (presets 1-125) at most (GL manual).
+        for (const [sel, n] of [[$('preset'), M.presets], [$('exitTo'), Math.min(M.presets, 125)]]) {
+          sel.replaceChildren();
+          for (let i = 0; i < n; i++) sel.append(new Option(String(i + 1), String(i)));
+        }
+      }
+      presetOptions();
 
       function log(text, cls = '') {
         const line = `${new Date().toISOString().slice(11, 23)}  ${text}`;
@@ -159,7 +180,14 @@
             const k = Math.min(64, n - off);
             let r = null;
             for (let tries = 0; tries < 2 && !r; tries++) r = await ask(readBlock(ch, addr + off, k), isReply(ch, 'P'));
-            if (!r) { log(`${label}: no P reply at ${(addr + off).toString(16).toUpperCase()}`, 'err'); return false; }
+            if (!r && !st.sawBlock) {
+              // This unit doesn't answer block reads: go on a byte at a time.
+              log('No answer to block reads: switching to single bytes (09). This is slower.', 'warn');
+              $('mode').value = 'byte';
+              return readRange(ch, addr + off, n - off, label);
+            }
+            if (!r) { log(`${label}: no P reply at ${h4(addr + off)}`, 'err'); return false; }
+            st.sawBlock = true;
             const data = nibblePairs(r);
             if (data.length !== k) log(`${label}: asked ${k} bytes, got ${data.length}`, 'warn');
             data.slice(0, k).forEach((v, i) => st.mem.set(addr + off + i, v));
@@ -167,7 +195,7 @@
           } else {
             let r = null;
             for (let tries = 0; tries < 2 && !r; tries++) r = await ask(readByte(ch, addr + off), isReply(ch, 'I'), 2000, off > 0 && off % 16 !== 0);
-            if (!r) { log(`${label}: no I reply at ${(addr + off).toString(16).toUpperCase()}`, 'err'); return false; }
+            if (!r) { log(`${label}: no I reply at ${h4(addr + off)}`, 'err'); return false; }
             st.mem.set(addr + off, (r[6] & 15) | ((r[7] & 15) << 4));
             off += 1;
           }
@@ -178,12 +206,17 @@
       const bytesAt = (addr, n) => Array.from({ length: n }, (_, i) => st.mem.get(addr + i));
 
       function decodePreset(k) {
-        const p = bytesAt(PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE);
+        const p = bytesAt(M.presetBase + M.presetSize * k, M.presetSize);
         if (p.some((v) => v === undefined)) return null;
-        const name = String.fromCharCode(...p.slice(0x51, 0x5d)).replace(/[^\x20-\x7e]/g, '·').trimEnd();
+        const name = String.fromCharCode(...p.slice(M.nameAt, M.nameAt + 12)).replace(/[^\x20-\x7e]/g, '·').trimEnd();
         const lines = [`Preset ${k + 1}  "${name}"`];
-        const inName = (j) => setupName(1 + 8 * j) || `IN ${j + 1}`;
-        const outName = (j) => setupName(129 + 8 * j) || `OUT ${j + 1}`;
+        if (M.family !== '8b') {
+          // Layout not decoded yet: show the raw bytes.
+          for (let o = 0; o < p.length; o += 32) lines.push(`  ${h4(o).slice(2)}: ${hex(p.slice(o, o + 32))}`);
+          return lines.join('\n');
+        }
+        const inName = (j) => setupName(M.inNames + 8 * j) || `IN ${j + 1}`;
+        const outName = (j) => setupName(M.outNames + 8 * j) || `OUT ${j + 1}`;
         const db = (c) => (c === 0 ? 'OFF' : `${GAIN_DB[c]} dB`);
         for (let s = 0; s < 32; s++) {
           const g = p[2 * s], io = p[2 * s + 1];
@@ -199,13 +232,24 @@
         return lines.join('\n');
       }
       function setupName(off) {
-        const b = bytesAt(SETUP_BASE + off, 8);
+        const b = bytesAt(M.setupBase + off, 8);
         if (b.some((v) => v === undefined)) return '';
         return String.fromCharCode(...b).replace(/[^\x20-\x7e]/g, '').trim();
       }
       function decodeSetup() {
-        const s = bytesAt(SETUP_BASE, SETUP_SIZE);
+        const s = bytesAt(M.setupBase, M.setupSize);
         if (s.some((v) => v === undefined)) return null;
+        if (M.family !== '8b' || M.ports !== 8) {
+          // GL: names and channels at BladeEdit's offsets, the rest raw. 8F / ET: raw only.
+          const lines = [`Setup (${M.setupSize} bytes at ${h4(M.setupBase)}; layout not confirmed)`];
+          if (M.inNames !== undefined) {
+            const names = (from) => Array.from({ length: M.ports }, (_, j) => setupName(from + 8 * j) || '—');
+            lines.push(`  inputs:  ${names(M.inNames).join(' | ')}`, `  outputs: ${names(M.outNames).join(' | ')}`,
+              `  output MIDI channels: ${s.slice(M.channels, M.channels + M.ports).map((v, j) => `OUT ${j + 1}: ${v === 0xff ? 'none' : (v & 15) + 1}`).join(', ')}`);
+          }
+          for (let o = 0; o < s.length; o += 32) lines.push(`  ${h4(o).slice(1)}: ${hex(s.slice(o, o + 32))}`);
+          return lines.join('\n');
+        }
         const names = (from) => Array.from({ length: 8 }, (_, j) => setupName(from + 8 * j) || '—');
         const ch = s.slice(257, 265).map((v, j) => `OUT ${j + 1}: ${v === 0xff ? 'none' : (v & 15) + 1}`);
         const final = Array.from({ length: 8 }, (_, j) => ((s[280] >> j) & 1 ? `OUT ${j + 1}` : null)).filter(Boolean);
@@ -222,7 +266,7 @@
         const parts = [];
         const setup = decodeSetup();
         if (setup) parts.push(setup);
-        for (let k = 0; k < PRESETS; k++) { const d = decodePreset(k); if (d) parts.push(d); }
+        for (let k = 0; k < M.presets; k++) { const d = decodePreset(k); if (d) parts.push(d); }
         $('decoded').textContent = parts.join('\n\n') || 'Nothing read yet.';
       }
 
@@ -267,6 +311,7 @@
 
       $('poll').onclick = async () => {
         busy();
+        st.sawBlock = false; // a new unit: block reads not seen working yet
         const found = [];
         for (let c = 0; c < 16 && !st.stop; c++) {
           status(`Polling channel ${c + 1}…`, 'warn');
@@ -276,6 +321,8 @@
         if (found.length) {
           $('ch').value = String(found[0].c);
           st.model = found[0].model;
+          if (MAPS[st.model]) { M = MAPS[st.model]; presetOptions(); }
+          else log(`No memory map is known for model ${hex([st.model])}: reads use the 8B's map.`, 'warn');
           $('unit').textContent = found.map((f) => `${MODELS[f.model] ?? hex([f.model])} on channel ${f.c + 1}`).join(' · ');
           status('Found. Now REVISION.', 'ok');
         } else status(st.stop ? 'Stopped.' : 'No answer to the poll. SAVE LOG and send it back.', st.stop ? 'dim' : 'err');
@@ -286,10 +333,17 @@
         const r = await ask(msg(ch(), [0x12]), isReply(ch(), 'R'));
         if (r) {
           st.rev = r[6];
-          const block = r[6] >= 38;
-          $('mode').value = block ? 'block' : 'byte';
-          $('unit').textContent += `  ·  revision reply ${hex(r.subarray(6, r.length - 1))} (6.${r[6]}?)`;
-          status(`Revision ${r[6]}: ${block ? 'block reads should work' : 'single-byte reads only'}.`, 'ok');
+          $('unit').textContent += `  ·  revision reply ${hex(r.subarray(6, r.length - 1))}`;
+          if (M.family === '8b') {
+            // 8 / 8B / GL: the first byte is the minor version; 38 or later reads blocks.
+            const block = r[6] >= 38;
+            $('mode').value = block ? 'block' : 'byte';
+            status(`Revision ${r[6]}: ${block ? 'block reads should work' : 'single-byte reads only (slow)'}.`, 'ok');
+          } else {
+            // 8F / ET: another format. Try block reads; the page falls back to single bytes.
+            $('mode').value = 'block';
+            status('Revision read. Block reads will be tried first.', 'ok');
+          }
         } else status('No R reply. SAVE LOG and send it back.', 'err');
         idle();
       };
@@ -301,9 +355,10 @@
         status(ok ? `${label}: done. Check the decoded view, then SAVE.` : st.stop ? 'Stopped.' : `${label}: failed. SAVE LOG and send it back.`, ok ? 'ok' : 'err');
         idle();
       }
-      $('one').onclick = () => { const k = Number($('preset').value); run(`Preset ${k + 1}`, [[PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE, `Preset ${k + 1}`]]); };
-      $('setup').onclick = () => run('Setup', [[SETUP_BASE, SETUP_SIZE, 'Setup']]);
-      $('all').onclick = () => run('Everything', [[SETUP_BASE, SETUP_SIZE, 'Setup'], ...Array.from({ length: PRESETS }, (_, k) => [PRESET_BASE + PRESET_SIZE * k, PRESET_SIZE, `Preset ${k + 1}`])]);
+      $('one').onclick = () => { const k = Number($('preset').value); run(`Preset ${k + 1}`, [[M.presetBase + M.presetSize * k, M.presetSize, `Preset ${k + 1}`]]); };
+      $('setup').onclick = () => run('Setup', [[M.setupBase, M.setupSize, 'Setup']]);
+      // Setup first, then the whole range from the first preset to the setup in 64-byte steps.
+      $('all').onclick = () => run('Everything', [[M.setupBase, M.setupSize, 'Setup'], [imgStart(), M.setupBase - imgStart(), `Presets ${h4(imgStart())}–${h4(M.setupBase - 1)}`]]);
       $('exit').onclick = async () => {
         const p = Number($('exitTo').value);
         log(`→ ${hex(msg(ch(), [0x04, p]))}  (exit remote to preset ${p + 1})`, 'out');
@@ -313,18 +368,19 @@
       };
       $('save').onclick = () => {
         const dl = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
-        dl('switchblade-test-log.txt', new Blob([st.lines.join('\n') + '\n\n' + $('decoded').textContent + '\n'], { type: 'text/plain' }));
+        const tag = `switchblade-${M.slug}`;
+        dl(`${tag}-test-log.txt`, new Blob([st.lines.join('\n') + '\n\n' + $('decoded').textContent + '\n'], { type: 'text/plain' }));
         if (st.replies.length) {
           const all = new Uint8Array(st.replies.reduce((n, r) => n + r.length, 0));
           let o = 0;
           for (const r of st.replies) { all.set(r, o); o += r.length; }
-          dl('switchblade-replies.syx', new Blob([all], { type: 'application/octet-stream' }));
+          dl(`${tag}-replies.syx`, new Blob([all], { type: 'application/octet-stream' }));
         }
         if (st.mem.size) {
-          // Memory image 0x8000-0x9FF3; bytes not read are left as 00.
-          const img = new Uint8Array(SETUP_BASE + SETUP_SIZE - PRESET_BASE);
-          for (const [a, v] of st.mem) if (a >= PRESET_BASE && a < SETUP_BASE + SETUP_SIZE) img[a - PRESET_BASE] = v;
-          dl('switchblade-8000-9ff3.bin', new Blob([img], { type: 'application/octet-stream' }));
+          // Memory image from the first preset to the end of the setup; bytes not read are left as 00.
+          const img = new Uint8Array(imgEnd() - imgStart());
+          for (const [a, v] of st.mem) if (a >= imgStart() && a < imgEnd()) img[a - imgStart()] = v;
+          dl(`${tag}-${h4(imgStart())}-${h4(imgEnd() - 1)}.bin`.toLowerCase(), new Blob([img], { type: 'application/octet-stream' }));
         }
       };
     </script>
