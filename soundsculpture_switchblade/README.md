@@ -175,6 +175,7 @@ against a simulated unit only.
 | `src/savefile.ts` | SAVE .SYX with a chosen name (shared by all editors) |
 | `src/app.ts` | LCD menus, MIDI flows, librarian, rendering |
 | `src/ui/components.ts` | 2 × 16 character LCD, panel switches, LEDs |
+| `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual (document OM8B0905). Pages cited here are the printed ones: PDF page = printed + 1 |
 | `docs/SYSEX_FORMAT.md` | protocol and memory map, with evidence |
 | `docs/samples/` | the first read of a real 8B: `switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin` |
 | `tools/sysex-test.html` | read-only hardware test page |

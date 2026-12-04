@@ -305,6 +305,7 @@ by the poll and refused until their maps are decoded.
 | `src/model.ts` | `ModelSpec` per poll code, `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes), gain table |
 | `src/midi.ts` | `SbMidi`: raw SysEx listener, request / reply via `waitForSysex` |
 | `src/ui/components.ts` | `CharLcd` (2 × 16), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
+| `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual: setup, menus, Preset Manager, remote commands; has text, so `pdftotext` works. Printed page numbers are cited (PDF page = printed + 1) |
 | `docs/SYSEX_FORMAT.md` | The protocol and memory map, recovered from BladeEdit 4.04 by static analysis, with the 8B results |
 | `docs/samples/` | The first read of the user's 8B: log, replies `.syx`, memory image `0x8000`–`0x9FF3` |
 | `tools/sysex-test.html` | Standalone read-only test page (sends only `0C`, `12`, `09`, `10`, `04`) |
@@ -314,8 +315,7 @@ by the poll and refused until their maps are decoded.
 - **The format is reverse-engineered, not documented.** The manual documents
   only the remote commands. Everything else comes from static analysis of
   Sound Sculpture's BladeEdit 4.04 (never run); keep `docs/SYSEX_FORMAT.md`
-  and the tests in sync with any change. BladeEdit and the 8B manual are not
-  in the repository.
+  and the tests in sync with any change. BladeEdit is not in the repository.
 - **Never send `3E` / `3F`** (firmware upload, magic `6C 2B 3C 4D`) or any
   command the editor does not need. The editor builds only `04`, `09`, `0A`,
   `0C`, `10`, `11`, `12` and program changes.

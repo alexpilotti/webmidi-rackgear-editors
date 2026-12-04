@@ -147,7 +147,7 @@ export class App {
     return this.baseline ? this.bank.diff(this.baseline).length : 0;
   }
 
-  /** Outputs with a MIDI channel: the only ones the MIDI OUT menu offers (manual p.16). */
+  /** Outputs with a MIDI channel: the only ones the MIDI OUT menu offers (manual p.15). */
   private midiOutputs(): number[] {
     const s = this.bank.setup;
     return Array.from({ length: this.spec.outs }, (_, o) => o).filter((o) => s.outChannel(o) !== null);
@@ -233,7 +233,7 @@ export class App {
           const cur = at >= 0 ? p.slot(at) : { start: 0, end: 0, up: false };
           let { start, end, up } = cur;
           if (this.field === 2) {
-            // The end gain tracks the start gain until it is set apart (manual p.15).
+            // The end gain tracks the start gain until it is set apart (manual p.14).
             // Gains wrap: DOWN goes OFF → 0 → −3 dB …, UP goes … −3 → 0 dB → OFF.
             const tracking = start === end;
             start = wrap(start + delta, 16);
