@@ -1237,6 +1237,29 @@ export class App {
     this.matrixEl.classList.toggle('busy', this.menu === 'wait');
   }
 
+  /** The list's relay column: one toggle per relay, lit when the preset closes it. */
+  private relayCell(k: number, p: Preset): HTMLElement {
+    return h('span', { class: 'relays' }, ...Array.from({ length: this.spec.relays }, (_, i) => {
+      const on = p.relay(i);
+      const b = h('button', {
+        class: `relay-tgl${on ? ' on' : ''}`, text: String(i + 1), 'aria-pressed': String(on),
+        title: `Preset ${k + 1}: relay ${i + 1} ${on ? 'on (closed)' : 'off (open)'}. Double-click to turn it ${on ? 'off' : 'on'}.`,
+      });
+      // A click selects the row as usual; a double-click switches the relay (not naming the preset).
+      b.addEventListener('dblclick', (e) => { e.stopPropagation(); this.toggleRelay(k, i); });
+      return b;
+    }));
+  }
+
+  /** Switch relay i of preset k from the list (double-click), and select that preset. */
+  private toggleRelay(k: number, i: number): void {
+    if (this.menu === 'wait') return;
+    const p = this.bank.preset(k);
+    p.setRelay(i, !p.relay(i));
+    if (k !== this.current) this.selectPreset(k);
+    else this.changed();
+  }
+
   private renderLibrary(): void {
     const k0 = this.current;
     this.libBtns.init.textContent = `CLEAR PRESET ${k0 + 1}`;
@@ -1261,7 +1284,8 @@ export class App {
       const sig = cells.join('\u0001');
       if (k !== this.nameEditing && row.dataset.sig !== sig) {
         row.dataset.sig = sig;
-        row.replaceChildren(...cells.map((t, i) => h('span', { class: i === 0 ? 'n' : i === 1 ? 'name' : i === cells.length - 1 ? 'flags' : '', text: t })));
+        row.replaceChildren(...cells.map((t, i) => i === 4 ? this.relayCell(k, p)
+          : h('span', { class: i === 0 ? 'n' : i === 1 ? 'name' : i === cells.length - 1 ? 'flags' : '', text: t })));
       }
       row.classList.toggle('sel', k === k0);
       row.classList.toggle('blank', n === 0);

@@ -290,6 +290,15 @@ button { font: inherit; color: inherit; }
 .lib-row .n { color: var(--lcd-bg); }
 .lib-row .flags { color: var(--led-amber); font-weight: 700; text-align: left !important; }
 .lib-row.blank { opacity: 0.45; }
+.lib-row .relays { display: flex; justify-content: flex-end; gap: 3px; }
+.relay-tgl {
+  width: 17px; height: 15px; padding: 0; border: 1px solid #3a4224; border-radius: 2px;
+  font: inherit; font-size: 10px; line-height: 13px; color: #6f7a52; background: #0b0b0b; cursor: pointer; /* the list background */
+}
+.relay-tgl:hover { border-color: #c4d98a; color: #c4d98a; }
+.relay-tgl.on { background: var(--lcd-bg); border-color: var(--lcd-bg); color: var(--lcd-ink); font-weight: 700; }
+/* On the selected row (already the selection green), outline the toggles in ink. */
+.lib-row.sel .relay-tgl { border-color: var(--lcd-ink); }
 .lib-row:hover { background: rgba(168, 196, 60, 0.1); }
 .lib-row.sel { background: var(--lcd-bg); color: var(--lcd-ink); opacity: 1; }
 .lib-row.sel .name, .lib-row.sel .n, .lib-row.sel .flags { color: var(--lcd-ink); }

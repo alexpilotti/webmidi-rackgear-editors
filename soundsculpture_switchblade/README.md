@@ -104,7 +104,9 @@ Names are part of the setup: a `*` after a header's name, and `SETUP *`
 over the list, mark names not yet written to the unit (once it has been
 read) until you WRITE.
 
-The **list** has NAME PRESET, COPY, PASTE and CLEAR PRESET. To name a preset,
+The **list** has NAME PRESET, COPY, PASTE and CLEAR PRESET. The Relays
+column has a toggle per relay: double-click one to switch that relay of the
+preset (green = on, contact closed). A single click just selects the preset. To name a preset,
 double-click its row, press N, or use NAME PRESET. Then type in the row (12
 characters); the LCD shows the PRESET NAME menu while you type. Enter or
 clicking away keeps the name, and Esc restores the old one. Unlike the MP-1
