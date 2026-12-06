@@ -138,7 +138,8 @@ reads everything from the first preset to the end of the setup, returns the
 unit to PLAY on preset 1, and saves one `.zip` with the log, the replies and a
 memory image named by model and address range. If the unit doesn't answer, the
 `.zip` still holds the log. If the unit doesn't answer block reads, it goes on
-a byte at a time. The step-by-step tools are under Advanced. It is meant for collecting
+a byte at a time. The step-by-step tools are under Advanced. It is published at
+<https://alexpilotti.github.io/webmidi-rackgear-editors/soundsculpture_switchblade/tools/sysex-test.html>. It is meant for collecting
 reads from the models the editor doesn't support yet. `docs/samples/` holds
 what it read from a real 8B, and the polls of a GL and an 8F.
 
