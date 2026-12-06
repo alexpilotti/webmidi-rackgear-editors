@@ -131,13 +131,16 @@ analysis.
 `tools/sysex-test.html`.
 
 `tools/sysex-test.html` is a standalone, read-only test page. It sends only a
-poll, the revision request, reads and EXIT REMOTE. It picks the memory map
-from the model that answers the poll (8, 8B, GL, 8F or ET), reads everything
-from the first preset to the end of the setup, and saves the log, the replies
-and a memory image named by model and address range. If the unit doesn't
-answer block reads, it goes on a byte at a time. It is meant for collecting
+poll, the revision request, reads and EXIT REMOTE. After CONNECT, one button,
+READ AND SAVE, does everything: it finds the MIDI ports and the channel the
+unit answers on, picks the memory map from the model (8, 8B, GL, 8F or ET),
+reads everything from the first preset to the end of the setup, returns the
+unit to PLAY on preset 1, and saves one `.zip` with the log, the replies and a
+memory image named by model and address range. If the unit doesn't answer, the
+`.zip` still holds the log. If the unit doesn't answer block reads, it goes on
+a byte at a time. The step-by-step tools are under Advanced. It is meant for collecting
 reads from the models the editor doesn't support yet. `docs/samples/` holds
-what it read from a real 8B.
+what it read from a real 8B, and the polls of a GL and an 8F.
 
 ## Assumptions to verify on hardware
 
@@ -192,5 +195,5 @@ against a simulated unit only.
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (document OMGL0905): 16 × 16, 4 relays, 75 or 125 presets |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (document OMSB8F_130615): 8 × 8, at most 16 connections, 2 relays |
 | `docs/SYSEX_FORMAT.md` | protocol and memory map, with evidence |
-| `docs/samples/` | reads of a real 8B: the first read (`switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin`) and the relay type reads (`switchblade-8b-relays-1s-2s.syx`, `-1p-2s`, `-1p-2p`) |
+| `docs/samples/` | reads of a real 8B: the first read (`switchblade-8b-read-log.txt`, `switchblade-8b-replies.syx`, `switchblade-8b-8000-9ff3.bin`), the relay type reads (`switchblade-8b-relays-1s-2s.syx`, `-1p-2s`, `-1p-2p`) |
 | `tools/sysex-test.html` | read-only hardware test page for every model |

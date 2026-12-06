@@ -281,6 +281,16 @@ What it showed:
   follow the preset in PLAY on the unit (checked by the user). The unit
   doesn't switch them in the programming menus.
 
+## Results from a GL and an 8F
+
+A GL and an 8F were polled with the test page (the logs belong to their
+owner and are not in the repository). Only the poll was run, so no memory
+was read yet:
+
+- Both echo every message, like the 8B.
+- The GL answers the poll with `05`, and the 8F with `06`: the codes in the
+  table above.
+
 ## Open questions for hardware
 
 - What does preset 1 (`NONAME`) do on the unit, and how does the front

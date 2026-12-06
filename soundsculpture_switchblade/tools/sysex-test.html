@@ -22,6 +22,11 @@
     8F       presets 127 bytes from 0x0000, setup 1101 bytes at 0x3C43  image 0x0000-0x408F
     ET       presets 199 bytes from 0x0000, setup 949 bytes at 0xEC43   image 0x0000-0xEFF7
   READ EVERYTHING reads the whole image range, so the preset count need not be known.
+
+  READ AND SAVE does it all for people who just run the page: it polls on every MIDI output
+  (outputs that echo first) while listening on every input, asks the revision, reads
+  everything, sends EXIT REMOTE to preset 1 and saves the log, replies and memory image in
+  one .zip (stored, no compression). The step-by-step tools are under Advanced.
 -->
 <html lang="en">
   <head>
@@ -40,7 +45,12 @@
       select, button { font: inherit; color: var(--ink); background: #2a2b30; border: 1px solid #45464d; border-radius: 3px; padding: 5px 8px; }
       button { cursor: pointer; font-weight: 700; }
       button:disabled { opacity: 0.4; cursor: default; }
-      #status { font-weight: 700; }
+      #status { margin: 10px 0 0; font-weight: 700; font-size: 15px; }
+      .steps { margin: 0 0 12px; padding-left: 22px; }
+      .steps li { margin-bottom: 4px; }
+      button.big { padding: 10px 22px; font-size: 16px; background: #2d4a2d; border-color: #4f8a4f; }
+      details { margin-top: 14px; }
+      summary { cursor: pointer; }
       .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .out { color: #8fbde6; }
       pre { margin: 0; padding: 8px; background: #0d0e10; border: 1px solid var(--edge); font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre-wrap; overflow: auto; }
       #log { height: 300px; }
@@ -50,11 +60,26 @@
   <body>
     <main>
       <h1>Switchblade SysEx test</h1>
-      <p class="dim">Read-only: sends only poll (0C), revision (12), memory reads (09, 10) and EXIT REMOTE (04). Nothing is written to the unit. Works with the Switchblade 8, 8B, GL, 8F and ET. Put the Switchblade in PLAY mode (green LED) first, and quit other MIDI apps if the ports don't show up.</p>
-      <p class="dim">Steps: CONNECT, pick the ports, POLL, REVISION, READ EVERYTHING (from a few seconds up to 15 minutes on older firmware), EXIT REMOTE, then SAVE LOG + DATA and send back all the files it saves. It helps a lot if some presets hold patches, names, relays and MIDI program changes that you can describe (for example "preset 3: IN 1 → OUT 2 at −6 dB, relay 1 on").</p>
-      <section>
+      <p class="dim">Read-only: nothing is written to the unit. Works with the Switchblade 8, 8B, GL, 8F and ET.</p>
+      <section class="main">
+        <ol class="steps">
+          <li>Connect the computer's MIDI OUT to the Switchblade's MIDI IN, and the Switchblade's MIDI OUT to the computer's MIDI IN. Quit other MIDI apps.</li>
+          <li>Put the Switchblade in PLAY mode (green PLAY LED). If the red PROG LED is lit, press MODE until PLAY lights.</li>
+          <li>Press <b>CONNECT</b> and allow MIDI access if the browser asks.</li>
+          <li>Press <b>READ AND SAVE</b> and wait. It finds the unit, reads all of it (a few seconds, or up to 15 minutes on old firmware), puts it back in PLAY on preset 1 and saves one <b>.zip</b> file to your downloads folder.</li>
+          <li>Send that .zip file back. That's all.</li>
+        </ol>
         <div class="row">
           <button id="connect">CONNECT</button>
+          <button id="go" class="big" disabled>READ AND SAVE</button>
+          <button id="stop" disabled>STOP</button>
+        </div>
+        <p id="status" class="dim">Not connected.</p>
+      </section>
+      <details>
+        <summary class="dim">Advanced (only if you were asked to)</summary>
+      <section>
+        <div class="row">
           <label class="dim">OUT <select id="out"></select></label>
           <label class="dim">IN <select id="in"></select></label>
           <label class="dim">Channel <select id="ch"></select></label>
@@ -81,7 +106,6 @@
           <button id="one" disabled>READ PRESET</button>
           <button id="setup" disabled>READ SETUP</button>
           <button id="all" disabled>READ EVERYTHING</button>
-          <button id="stop" disabled>STOP</button>
         </div>
       </section>
       <section>
@@ -89,12 +113,12 @@
         <div class="row">
           <label class="dim">Preset <select id="exitTo"></select></label>
           <button id="exit" disabled>EXIT REMOTE (04)</button>
-          <button id="save" disabled>SAVE LOG + DATA</button>
-          <span id="status" class="dim">Not connected.</span>
+          <button id="save" disabled>SAVE .ZIP</button>
         </div>
       </section>
       <section><h2>Decoded (layout from BladeEdit; only the 8B's is confirmed)</h2><pre id="decoded">Nothing read yet.</pre></section>
       <section><h2>Log</h2><pre id="log"></pre></section>
+      </details>
     </main>
     <script>
       const $ = (id) => document.getElementById(id);
@@ -151,6 +175,7 @@
         if (b[0] === 0xf8 || b[0] === 0xfe) return;
         if (b[0] !== 0xf0) { log(`← ${hex(b)}`); return; }
         const m = Uint8Array.from(b);
+        m.src = e.currentTarget?.id ?? e.target?.id;
         st.replies.push(m);
         const ours = m.length >= 7 && m[1] === 0x00 && m[2] === 0x01 && m[3] === 0x18;
         const letter = ours ? String.fromCharCode(m[5]) : '?';
@@ -227,7 +252,7 @@
         }
         if (lines.length === 1) lines.push('  (no patches)');
         const pcs = p.slice(0x41, 0x49).map((v, j) => (v === 0xff ? null : `OUT ${j + 1}: ${v}`)).filter(Boolean);
-        lines.push(`  byte 40 (relays?): ${hex([p[0x40]])}   autosweep: ${SWEEP[p[0x5e]] ?? `? ${p[0x5e]}`}, time code ${p[0x5d]}`);
+        lines.push(`  relays (byte 40): ${hex([p[0x40]])}   autosweep: ${SWEEP[p[0x5e]] ?? `? ${p[0x5e]}`}, time code ${p[0x5d]}`);
         lines.push(`  program changes: ${pcs.length ? pcs.join(', ') : 'none (all FF)'}   raw 41–50: ${hex(p.slice(0x41, 0x51))}`);
         return lines.join('\n');
       }
@@ -259,7 +284,7 @@
           `  outputs: ${names(129).join(' | ')}`,
           `  output MIDI channels: ${ch.join(', ')}`,
           `  controller CC ▼ ${s[278]}  ▲ ${s[279]}   remote-adjust outputs: ${final.join(', ') || 'none'}`,
-          `  byte 0: ${hex([s[0]])}   bytes 282–704 (not decoded): ${s.slice(282, 705).filter((v) => v !== 0).length} non-zero`,
+          `  relay types (byte 0): ${hex([s[0]])}   bytes 282–704 (not decoded): ${s.slice(282, 705).filter((v) => v !== 0).length} non-zero`,
         ].join('\n');
       }
       function render() {
@@ -280,16 +305,22 @@
         pick();
       }
       function pick() {
+        if (st.running) return; // ports open while reading; keep the ones in use
         if (st.inp) st.inp.onmidimessage = null;
+        const was = [st.out?.id, st.inp?.id];
         st.out = st.access.outputs.get($('out').value) ?? null;
         st.inp = st.access.inputs.get($('in').value) ?? null;
         if (st.inp) st.inp.onmidimessage = onMessage;
-        idle();
+        // Other ports: find the unit again. (Ports opening also call this, with the same ids.)
+        if (was[0] !== st.out?.id || was[1] !== st.inp?.id) { st.model = null; st.rev = null; }
+        if (!st.running) idle(); // not in the middle of a read
       }
-      function busy() { for (const id of ['poll', 'rev', 'one', 'setup', 'all', 'exit']) $(id).disabled = true; $('stop').disabled = false; st.stop = false; }
+      function busy() { for (const id of ['go', 'poll', 'rev', 'one', 'setup', 'all', 'exit']) $(id).disabled = true; $('stop').disabled = false; st.stop = false; st.running = true; }
       function idle() {
+        st.running = false;
         const ready = !!(st.out && st.inp);
         for (const id of ['poll', 'rev', 'one', 'setup', 'all', 'exit']) $(id).disabled = !ready;
+        $('go').disabled = !st.access || st.access.outputs.size === 0;
         $('stop').disabled = true;
         $('save').disabled = st.lines.length === 0;
       }
@@ -301,19 +332,22 @@
           st.access = await navigator.requestMIDIAccess({ sysex: true });
           st.access.onstatechange = fill;
           fill();
-          status('Connected. Pick the ports, then POLL.', 'ok');
-          log('Connected.');
+          log(`Connected. ${navigator.userAgent}`);
+          log(`Outputs: ${[...st.access.outputs.values()].map((p) => p.name).join(', ') || 'none'} · inputs: ${[...st.access.inputs.values()].map((p) => p.name).join(', ') || 'none'}`);
+          status(st.access.outputs.size ? 'Connected. Now press READ AND SAVE.' : 'Connected, but the computer has no MIDI ports. Plug in the MIDI interface and press CONNECT again.', st.access.outputs.size ? 'ok' : 'err');
         } catch (e) { status(e.message, 'err'); log(e.message, 'err'); }
       };
       $('out').onchange = pick;
       $('in').onchange = pick;
       $('stop').onclick = () => { st.stop = true; };
+      $('ch').onchange = () => { st.model = null; st.rev = null; };
 
-      $('poll').onclick = async () => {
-        busy();
+      /** Poll channels 1-16 (stopping at the first answer when `first`); picks the channel and map. */
+      async function findUnit(first) {
         st.sawBlock = false; // a new unit: block reads not seen working yet
+        st.model = null; st.rev = null;
         const found = [];
-        for (let c = 0; c < 16 && !st.stop; c++) {
+        for (let c = 0; c < 16 && !st.stop && !(first && found.length); c++) {
           status(`Polling channel ${c + 1}…`, 'warn');
           const r = await ask(msg(c, [0x0c]), isReply(c, 'L'), 600);
           if (r) { found.push({ c, model: r[6] }); log(`Channel ${c + 1}: ${MODELS[r[6]] ?? `unknown model ${hex([r[6]])}`}`, 'ok'); }
@@ -324,12 +358,12 @@
           if (MAPS[st.model]) { M = MAPS[st.model]; presetOptions(); }
           else log(`No memory map is known for model ${hex([st.model])}: reads use the 8B's map.`, 'warn');
           $('unit').textContent = found.map((f) => `${MODELS[f.model] ?? hex([f.model])} on channel ${f.c + 1}`).join(' · ');
-          status('Found. Now REVISION.', 'ok');
-        } else status(st.stop ? 'Stopped.' : 'No answer to the poll. SAVE LOG and send it back.', st.stop ? 'dim' : 'err');
-        idle();
-      };
-      $('rev').onclick = async () => {
-        busy();
+          status('Found.', 'ok');
+        } else status(st.stop ? 'Stopped.' : 'No answer to the poll. Is the unit in PLAY mode, and are both MIDI cables connected? SAVE LOG and send it back.', st.stop ? 'dim' : 'err');
+        return found.length > 0;
+      }
+      /** Ask the revision and pick block or byte reads from it; false when the unit doesn't answer. */
+      async function askRevision() {
         const r = await ask(msg(ch(), [0x12]), isReply(ch(), 'R'));
         if (r) {
           st.rev = r[6];
@@ -345,20 +379,31 @@
             status('Revision read. Block reads will be tried first.', 'ok');
           }
         } else status('No R reply. SAVE LOG and send it back.', 'err');
-        idle();
-      };
+        return !!r;
+      }
+      $('poll').onclick = async () => { busy(); if (await findUnit(false)) status('Found. Now READ EVERYTHING.', 'ok'); idle(); };
+      $('rev').onclick = async () => { busy(); await askRevision(); idle(); };
       async function run(label, steps) {
         busy();
+        // Find the unit and its revision first if that hasn't been done.
+        if (st.model === null && !(await findUnit(true))) { idle(); return; }
+        if (st.rev === null && !st.stop) {
+          log('Asking the revision…');
+          if (!(await askRevision())) log('No revision reply: trying block reads, then single bytes.', 'warn');
+        }
+        if (st.stop) { status('Stopped.', 'dim'); idle(); return; }
+        // The steps depend on the memory map, which the poll may have just picked.
+        if (typeof steps === 'function') steps = steps();
         let ok = true;
         for (const [addr, n, what] of steps) { if (!(ok = await readRange(ch(), addr, n, what))) break; }
         render();
         status(ok ? `${label}: done. Check the decoded view, then SAVE.` : st.stop ? 'Stopped.' : `${label}: failed. SAVE LOG and send it back.`, ok ? 'ok' : 'err');
         idle();
       }
-      $('one').onclick = () => { const k = Number($('preset').value); run(`Preset ${k + 1}`, [[M.presetBase + M.presetSize * k, M.presetSize, `Preset ${k + 1}`]]); };
-      $('setup').onclick = () => run('Setup', [[M.setupBase, M.setupSize, 'Setup']]);
+      $('one').onclick = () => { const k = Number($('preset').value); run(`Preset ${k + 1}`, () => [[M.presetBase + M.presetSize * k, M.presetSize, `Preset ${k + 1}`]]); };
+      $('setup').onclick = () => run('Setup', () => [[M.setupBase, M.setupSize, 'Setup']]);
       // Setup first, then the whole range from the first preset to the setup in 64-byte steps.
-      $('all').onclick = () => run('Everything', [[M.setupBase, M.setupSize, 'Setup'], [imgStart(), M.setupBase - imgStart(), `Presets ${h4(imgStart())}–${h4(M.setupBase - 1)}`]]);
+      $('all').onclick = () => run('Everything', () => [[M.setupBase, M.setupSize, 'Setup'], [imgStart(), M.setupBase - imgStart(), `Presets ${h4(imgStart())}–${h4(M.setupBase - 1)}`]]);
       $('exit').onclick = async () => {
         const p = Number($('exitTo').value);
         log(`→ ${hex(msg(ch(), [0x04, p]))}  (exit remote to preset ${p + 1})`, 'out');
@@ -366,23 +411,119 @@
         status(`Sent EXIT REMOTE to preset ${p + 1}.`, 'ok');
         idle();
       };
-      $('save').onclick = () => {
-        const dl = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
-        const tag = `switchblade-${M.slug}`;
-        dl(`${tag}-test-log.txt`, new Blob([st.lines.join('\n') + '\n\n' + $('decoded').textContent + '\n'], { type: 'text/plain' }));
+      $('save').onclick = () => saveZip();
+
+      // ---- READ AND SAVE: find the ports and the unit, read everything, back to PLAY, save one zip.
+      const listenAll = () => { for (const p of st.access.inputs.values()) p.onmidimessage = onMessage; };
+      /** Any Switchblade message (echo or reply) from `out` within `ms`. */
+      const hears = (out, ms) => { st.out = out; return ask(msg(0, [0x0c]), (m) => m[1] === 0 && m[2] === 1 && m[3] === 0x18, ms); };
+      async function findAnywhere() {
+        const outs = [...st.access.outputs.values()];
+        for (let pass = 1; pass <= 2 && !st.stop; pass++) {
+          listenAll();
+          // Outputs whose messages come back (the unit echoes everything) are tried first.
+          const echo = [];
+          for (const o of outs) { if (st.stop) return false; status(`Looking for the Switchblade on ${o.name}…`, 'warn'); if (await hears(o, 600)) echo.push(o); }
+          log(echo.length ? `Echo heard on: ${echo.map((o) => o.name).join(', ')}` : 'No echo on any output.', echo.length ? 'ok' : 'warn');
+          for (const o of [...echo, ...outs.filter((x) => !echo.includes(x))]) {
+            if (st.stop) return false;
+            st.out = o;
+            log(`Polling on ${o.name}…`);
+            if (await findUnit(true)) {
+              const src = st.replies.findLast((m) => isReply(ch(), 'L')(m))?.src;
+              $('out').value = o.id;
+              if (src) $('in').value = src;
+              st.inp = st.access.inputs.get($('in').value) ?? null;
+              for (const p of st.access.inputs.values()) if (p !== st.inp) p.onmidimessage = null; // only the unit's input from now on
+              log(`Using OUT ${o.name} · IN ${st.inp?.name ?? '?'}`, 'ok');
+              return true;
+            }
+          }
+          if (pass === 1) { log('Nothing answered: trying again once.', 'warn'); await sleep(1000); }
+        }
+        return false;
+      }
+      $('go').onclick = async () => {
+        busy();
+        let ok = false;
+        try {
+          log('READ AND SAVE');
+          if (!(await findAnywhere())) {
+            if (!st.stop) status('The Switchblade did not answer. Check the two MIDI cables and that the unit is in PLAY (green LED), then try again. A .zip with the log is saved: send it back too.', 'err');
+          } else {
+            status('Found. Asking the firmware revision…', 'warn');
+            if (!(await askRevision())) log('No revision reply: trying block reads, then single bytes.', 'warn');
+            ok = !st.stop;
+            for (const [addr, n, what] of [[M.setupBase, M.setupSize, 'Setup'], [imgStart(), M.setupBase - imgStart(), 'Presets']]) {
+              if (!ok) break;
+              ok = await readRange(ch(), addr, n, what);
+            }
+            render();
+            // Back to PLAY (the unit stays in REMOTE after reads), on preset 1.
+            log(`→ ${hex(msg(ch(), [0x04, 0]))}  (exit remote to preset 1)`, 'out');
+            st.out.send(msg(ch(), [0x04, 0]));
+          }
+        } catch (e) { log(`Error: ${e.message}`, 'err'); }
+        const name = saveZip();
+        if (ok) status(`Done. Saved ${name} to your downloads folder: send that file back. The unit is back in PLAY on preset 1.`, 'ok');
+        else if (st.stop) status(`Stopped. Saved ${name} with what was read.`, 'dim');
+        else if (st.model !== null) status(`The read did not finish. Saved ${name}: send it back.`, 'err');
+        idle();
+      };
+
+      // ---- Zip (stored, no compression), so everything goes back as one file.
+      const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+      const crc32 = (d) => { let c = 0xffffffff; for (const x of d) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      function zip(files) {
+        const enc = new TextEncoder(), parts = [], dir = [];
+        const now = new Date();
+        const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+        const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+        let offset = 0;
+        const head = (sig, n) => { const b = new DataView(new ArrayBuffer(n)); b.setUint32(0, sig, true); return b; };
+        for (const f of files) {
+          const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+          const l = head(0x04034b50, 30);
+          l.setUint16(4, 20, true); l.setUint16(10, time, true); l.setUint16(12, date, true);
+          l.setUint32(14, crc, true); l.setUint32(18, data.length, true); l.setUint32(22, data.length, true); l.setUint16(26, name.length, true);
+          const c = head(0x02014b50, 46);
+          c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+          c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+          c.setUint32(42, offset, true);
+          parts.push(l, name, data);
+          dir.push(c, name);
+          offset += 30 + name.length + data.length;
+        }
+        const size = dir.reduce((n, x) => n + x.byteLength, 0);
+        const e = head(0x06054b50, 22);
+        e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, offset, true);
+        return new Blob([...parts, ...dir, e], { type: 'application/zip' });
+      }
+      function saveZip() {
+        const tag = `switchblade-${st.model === null ? 'unknown' : M.slug}`;
+        const enc = new TextEncoder();
+        const files = [{ name: `${tag}-log.txt`, data: enc.encode(st.lines.join('\n') + '\n\n' + $('decoded').textContent + '\n') }];
         if (st.replies.length) {
           const all = new Uint8Array(st.replies.reduce((n, r) => n + r.length, 0));
           let o = 0;
           for (const r of st.replies) { all.set(r, o); o += r.length; }
-          dl(`${tag}-replies.syx`, new Blob([all], { type: 'application/octet-stream' }));
+          files.push({ name: `${tag}-replies.syx`, data: all });
         }
         if (st.mem.size) {
           // Memory image from the first preset to the end of the setup; bytes not read are left as 00.
           const img = new Uint8Array(imgEnd() - imgStart());
           for (const [a, v] of st.mem) if (a >= imgStart() && a < imgEnd()) img[a - imgStart()] = v;
-          dl(`${tag}-${h4(imgStart())}-${h4(imgEnd() - 1)}.bin`.toLowerCase(), new Blob([img], { type: 'application/octet-stream' }));
+          files.push({ name: `${tag}-${h4(imgStart())}-${h4(imgEnd() - 1)}.bin`.toLowerCase(), data: img });
         }
-      };
+        const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+        const name = `${tag}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.zip`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(zip(files));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        return name;
+      }
     </script>
   </body>
 </html>
