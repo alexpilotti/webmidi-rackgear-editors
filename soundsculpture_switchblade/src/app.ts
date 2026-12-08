@@ -94,6 +94,9 @@ export class App {
   private matrixSpec: ModelSpec | null = null;
   private libList!: HTMLElement;
   private matrixTitle!: HTMLElement;
+  /** ▼ / ▲ legend over the grid: controller numbers (setup) and how many cells follow each. */
+  private ctlLegend!: HTMLElement;
+  private ctlParts: { up: boolean; cc: HTMLInputElement; count: HTMLElement; note: HTMLElement }[] = [];
   private matrixExtra!: HTMLElement;
   private cells: HTMLElement[][] = [];
   private inHeads: HTMLElement[] = [];
@@ -395,12 +398,27 @@ export class App {
     this.render();
   }
 
-  /** Edit the patch input → output (from the matrix): patch menu, cursor on the start gain. */
-  editPatch(input: number, output: number): void {
+  /** Edit the patch input → output (from the matrix): patch menu, cursor on the start gain (2), end gain (3) or controller (4). */
+  editPatch(input: number, output: number, field = 2): void {
     if (this.menu === 'wait') return;
     this.patchIn = input;
     this.patchOut = output;
-    this.go('patch', 2);
+    this.go('patch', field);
+  }
+
+  /**
+   * The ▼/▲ badge of a matrix cell: switch the controller of a gain range, or turn a fixed
+   * gain into a range on ▲ or ▼ (`up`; end OFF, or 0 dB when the start is OFF), as on the unit, where
+   * the controller exists only once the end gain differs.
+   */
+  toggleController(input: number, output: number, up = false): void {
+    if (this.menu === 'wait') return;
+    const p = this.preset, at = p.find(input, output);
+    if (at < 0) return this.editPatch(input, output);
+    const g = p.slot(at);
+    if (g.start === g.end) p.setPatch(input, output, g.start, g.start === 0 ? 15 : 0, up);
+    else p.setPatch(input, output, g.start, g.end, !g.up);
+    this.editPatch(input, output, 4);
   }
 
   private changed(): void {
@@ -1051,9 +1069,28 @@ export class App {
     const grid = h('div', { class: 'mx-grid' });
     this.matrixEl = grid;
     this.layoutMatrix();
+    this.ctlLegend = h('div', { class: 'mx-legend' });
+    this.ctlParts = [false, true].map((up) => {
+      const cc = h('input', { type: 'number', min: '0', max: '127', class: 'cc-input', 'aria-label': `${up ? '▲' : '▼'} controller number`,
+        title: `Control Change number of the ${up ? '▲' : '▼'} controller (setup, the same in every preset; sent to the unit with WRITE)` }) as HTMLInputElement;
+      cc.addEventListener('change', () => {
+        const v = Math.max(0, Math.min(127, Math.round(Number(cc.value)) || 0));
+        if (up) this.bank.setup.ccUp = v;
+        else this.bank.setup.ccDown = v;
+        this.changed();
+      });
+      const count = h('span', { class: 'ctl-count' }), note = h('span', { class: 'ctl-note' });
+      const item = h('div', { class: `ctl-item ${up ? 'up' : 'dn'}` },
+        h('b', { class: 'ctl-badge', text: up ? '▲' : '▼' }), h('span', { text: 'CC' }), cc, count, note);
+      item.addEventListener('mouseenter', () => this.matrixEl.classList.add(up ? 'hl-up' : 'hl-dn'));
+      item.addEventListener('mouseleave', () => this.matrixEl.classList.remove('hl-up', 'hl-dn'));
+      this.ctlLegend.append(item);
+      return { up, cc, count, note };
+    });
+    this.ctlLegend.append(h('span', { class: 'ctl-help', text: 'Click a gain to change it with DOWN / UP/DOIT (↓ / ↑); double-click ▼ ▲ to switch the controller, or to give a fixed gain a range' }));
     return h('section', { class: 'unit matrix' }, this.ear(), h('div', { class: 'face' },
       h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle),
-      grid, this.matrixExtra), this.ear());
+      this.ctlLegend, grid, this.matrixExtra), this.ear());
   }
 
   /** (Re)build the grid for the memory's model: 8 × 8 or 16 × 16. */
@@ -1080,7 +1117,18 @@ export class App {
       const row: HTMLElement[] = [];
       for (let o = 0; o < outs; o++) {
         const cell = h('button', { class: 'mx-cell' });
-        cell.addEventListener('click', () => this.editPatch(i, o));
+        const partOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part;
+        // A click only moves the LCD cursor; the controller changes on a double click, so a stray click edits nothing.
+        cell.addEventListener('click', (e) => {
+          const part = partOf(e);
+          const range = this.cellRange(i, o);
+          this.editPatch(i, o, part === 'end' ? 3 : part === 'ctl' && range ? 4 : 2);
+        });
+        cell.addEventListener('dblclick', (e) => {
+          const part = partOf(e);
+          if (part === 'ctl') this.toggleController(i, o);
+          else if (part === 'up' || part === 'dn') this.toggleController(i, o, part === 'up');
+        });
         row.push(cell);
         grid.append(cell);
       }
@@ -1220,6 +1268,7 @@ export class App {
       else if (e.key === 'Enter') this.pressSelect();
       else if (e.key === 'Delete' || e.key === 'Backspace') this.clearMenu();
       else if (e.key === 'Escape') this.menu === 'wait' ? this.busy?.abort() : this.go('play');
+      else if (e.key === ' ' && this.menu === 'patch') this.toggleController(this.patchIn, this.patchOut);
       else if (k === 'n' && this.menu === 'play') this.editPresetName();
       else if (k === 'c' && this.menu === 'play') this.copyPreset();
       else if (k === 'v' && this.menu === 'play') this.pastePreset();
@@ -1325,7 +1374,8 @@ export class App {
   private renderMatrix(): void {
     if (this.matrixSpec !== this.spec) this.layoutMatrix();
     const p = this.preset, off = this.spec.gainOffsetDb, ins = this.spec.ins, outs = this.spec.outs;
-    this.matrixTitle.textContent = `PRESET ${two(this.current + 1)} ${p.name.trim()} · click a crosspoint to edit it on the LCD, then DOWN / UP/DOIT (↓ / ↑) change the gain · ▲ ▼ = controller`;
+    this.matrixTitle.textContent = `PRESET ${two(this.current + 1)} ${p.name.trim()}`;
+    this.renderLegend();
     const ed = this.ioEditing;
     for (let o = 0; o < Math.max(ins, outs); o++) {
       const name = (out: boolean) => {
@@ -1337,7 +1387,7 @@ export class App {
       if (o < ins && !(ed && !ed.out && ed.j === o)) this.inHeads[o].replaceChildren(h('b', { text: `IN ${o + 1}` }), name(false));
     }
     const shown = new Set<number>();
-    // 16 columns leave no room for " dB" in a range: the column is narrower.
+    // 16 columns are narrower: a range's gains are written without the space before "dB".
     const wide = outs > 8;
     for (let i = 0; i < ins; i++) {
       for (let o = 0; o < outs; o++) {
@@ -1345,13 +1395,30 @@ export class App {
         const cell = this.cells[i][o];
         const g = s >= 0 ? p.slot(s) : null;
         if (g) shown.add(s);
-        const db = (c: number) => gainText(c, off).replace('dB', ' dB');
-        cell.textContent = !g ? '·' : g.start === g.end ? db(g.start)
-          : wide ? `${gainText(g.start, off, false)}→${gainText(g.end, off, false)}${g.up ? '▲' : '▼'}`
-          : `${db(g.start)} → ${db(g.end)} ${g.up ? '▲' : '▼'}`;
+        const range = !!g && g.start !== g.end;
+        // A range on 16 columns is written "−12dB" without the space, so it still fits.
+        const db = (c: number) => (wide && range ? gainText(c, off) : gainText(c, off).replace('dB', ' dB'));
+        const part = (name: string, text: string, title: string) => h('span', { class: `mx-${name}`, text, title, 'data-part': name });
+        // Rebuild only when the content changes: a click re-renders, and replacing the badge
+        // under the mouse would keep the browser from seeing a double click.
+        const sig = g ? `${g.start}/${g.end}/${g.up}/${wide}/${off}` : "";
+        if (cell.dataset.sig === sig && cell.childNodes.length) { /* unchanged */ }
+        else if (!g) cell.replaceChildren('·');
+        else if (!range) cell.replaceChildren(part('start', db(g.start), 'Gain: click, then DOWN / UP/DOIT (↓ / ↑)'),
+          // No controller yet: both, side by side, on hover. Double-click one to sweep this patch with it.
+          h('span', { class: 'mx-pick' },
+            part('up', '▲', 'Double-click to make this patch a gain range on the ▲ controller'),
+            part('dn', '▼', 'Double-click to make this patch a gain range on the ▼ controller')));
+        else cell.replaceChildren(part('start', db(g.start), 'Start gain (controller all the way up)'), wide ? '→' : ' → ',
+          part('end', db(g.end), 'End gain (controller all the way down)'),
+          part('ctl', g.up ? '▲' : '▼', `On the ${g.up ? '▲' : '▼'} controller: double-click to switch to ${g.up ? '▼' : '▲'}`));
+        cell.dataset.sig = sig;
         cell.classList.toggle('on', !!g);
+        cell.classList.toggle('range', range);
+        cell.classList.toggle('dn', range && !g.up);
+        cell.classList.toggle('up', range && g.up);
         cell.classList.toggle('sel', this.menu === 'patch' && this.patchIn === i && this.patchOut === o);
-        cell.title = `${this.inLabel(i)} → ${this.outLabel(o)}${g ? `: ${gainText(g.start, off)}${g.start !== g.end ? ` → ${gainText(g.end, off)}, ${g.up ? '▲' : '▼'} controller` : ''} (slot ${s + 1})` : ': not connected'}\nClick, then DOWN / UP/DOIT (↓ / ↑) change the gain`;
+        cell.title = `${this.inLabel(i)} → ${this.outLabel(o)}${g ? `: ${gainText(g.start, off)}${g.start !== g.end ? ` → ${gainText(g.end, off)}, ${g.up ? '▲' : '▼'} controller` : ''} (slot ${s + 1})` : ': not connected'}\nClick a gain, then DOWN / UP/DOIT (↓ / ↑) change it; double-click ▼ ▲ for the controller`;
       }
     }
     // Slots the grid cannot show: a second slot for the same crosspoint, or jacks this model does not have.
@@ -1360,6 +1427,24 @@ export class App {
       ? `Slots not shown in the grid (kept as they are): ${extra.map((x) => `${x.slot + 1}: IN ${x.input + 1} → OUT ${x.output + 1} ${gainText(x.start, off)}${x.start !== x.end ? `→${gainText(x.end, off)}` : ''}`).join(' · ')}`
       : '';
     this.matrixEl.classList.toggle('busy', this.menu === 'wait');
+  }
+
+  private cellRange(i: number, o: number): boolean {
+    const at = this.preset.find(i, o);
+    return at >= 0 && this.preset.slot(at).start !== this.preset.slot(at).end;
+  }
+
+  /** The ▼ / ▲ legend: each controller's CC number and the cells of this preset that follow it. */
+  private renderLegend(): void {
+    const p = this.preset, s = this.bank.setup;
+    const ranges = p.patches().filter((x) => x.start !== x.end);
+    for (const c of this.ctlParts) {
+      if (document.activeElement !== c.cc) c.cc.value = String(c.up ? s.ccUp : s.ccDown);
+      const n = ranges.filter((x) => x.up === c.up).length;
+      c.count.textContent = `${n} ${n === 1 ? 'cell' : 'cells'}`;
+      // ▲ patches follow the autosweep instead of the pedal when the preset's autosweep is on (manual, "Using MIDI continuous control").
+      c.note.textContent = c.up && p.sweepType !== 0 ? 'autosweep ON in this preset: ▲ follows the sweep, not the pedal' : '';
+    }
   }
 
   /** The list's relay column: one toggle per relay, lit when the preset closes it. */

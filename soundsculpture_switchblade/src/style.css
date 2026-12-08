@@ -193,6 +193,37 @@ button { font: inherit; color: inherit; }
 .mx-grid.wide .mx-head { padding: 2px 1px; font-size: 9px; }
 .mx-grid.wide .mx-head span { overflow: hidden; max-width: 100%; }
 .mx-grid.wide .mx-cell { height: 22px; font-size: 10px; padding: 0; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; }
+/* Cells: start gain, end gain and controller can each be clicked. One colour: the arrow tells ▼ from ▲. */
+.mx-cell { --ctl: #8fbf3a; }
+.mx-cell.range { box-shadow: inset 3px 0 0 var(--ctl); }
+.mx-cell > span { border-radius: 2px; padding: 0 1px; }
+.mx-cell > span:hover { background: rgba(216, 239, 122, 0.18); }
+.mx-ctl { color: var(--ctl); font-weight: 700; margin-left: 4px; }
+/* The badge gets an outline, not the gains' fill, which would hide the arrow. */
+.mx-cell > span.mx-ctl:hover { background: none; outline: 1px solid currentColor; }
+/* A fixed gain: ▲ and ▼ side by side, shown on hover. */
+/* Out of the flow, at the right edge, so the gain stays centred. */
+.mx-cell { position: relative; }
+.mx-pick { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; gap: 2px; visibility: hidden; }
+.mx-cell:hover .mx-pick { visibility: visible; }
+.mx-cell > span.mx-pick:hover { background: none; }
+.mx-pick span { padding: 0 1px; border-radius: 2px; color: #8a9a52; }
+.mx-pick span:hover { outline: 1px solid currentColor; font-weight: 700; color: var(--ctl); }
+.mx-grid.wide .mx-pick { right: 1px; gap: 0; }
+.mx-grid.wide .mx-ctl { margin-left: 1px; }
+.mx-grid.hl-dn .mx-cell.dn, .mx-grid.hl-up .mx-cell.up { outline: 2px solid var(--ctl); outline-offset: -1px; }
+.mx-legend { display: flex; align-items: center; gap: 22px; font-family: Menlo, Consolas, monospace; font-size: 11px; color: #d6dfb5; }
+.ctl-item { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 4px; border-radius: 3px; cursor: default; }
+.ctl-item:hover { background: rgba(255, 255, 255, 0.05); }
+.ctl-badge { font-size: 13px; color: #8fbf3a; }
+.cc-input {
+  width: 5ch; font: inherit; color: var(--lcd-ink); background: var(--lcd-bg);
+  border: none; padding: 1px 2px; text-align: right;
+}
+.ctl-count { color: var(--silk-dim); }
+.ctl-note { color: var(--led-amber); }
+.ctl-note:empty { display: none; }
+.ctl-help { margin-left: auto; color: var(--silk-dim); font-family: Helvetica, Arial, sans-serif; font-size: 10px; }
 .mx-extra { font-family: Menlo, Consolas, monospace; font-size: 11px; color: var(--led-amber); }
 .mx-extra:empty { display: none; }
 

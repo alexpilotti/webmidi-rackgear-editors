@@ -100,9 +100,16 @@ Menus:
   state or P pulse; DOWN or UP/DOIT switches the one under the cursor).
 - **PRSTMNGR**: not decoded yet; use the unit.
 
-The **matrix** shows every crosspoint of the selected preset. Click one to
-edit it on the LCD (cursor on the start gain), then change the gain with
-DOWN / UP/DOIT or ↓ / ↑. The mouse wheel doesn't change gains, so scrolling
+The **matrix** shows every crosspoint of the selected preset. Click a gain
+to edit it on the LCD (the start gain, or the end gain of a range), then
+change it with DOWN / UP/DOIT or ↓ / ↑. Double-click the ▼ / ▲ badge (Space on
+the keyboard while the patch is on the LCD) to switch a range between the two
+controllers. A fixed gain shows ▲ ▼ on hover: double-click one to turn
+the patch into a range on that controller. A single click only moves the LCD cursor, so a stray click
+changes nothing. Ranges are marked by a bar on the cell's left edge. The legend above the grid sets each controller's CC number
+(setup: one number per arrow for the whole unit, as on SETUP → CONTROLLER),
+counts the cells that follow it, highlights them on hover, and warns when
+the preset's autosweep is on, since ▲ ranges then follow the sweep. The mouse wheel doesn't change gains, so scrolling
 the page can't change them by mistake. A range shows as `start→end` with its controller
 (on the GL's 16 columns without "dB"). A preset holds at
 most 32 patches. Slots the grid cannot show (a second slot for the same
