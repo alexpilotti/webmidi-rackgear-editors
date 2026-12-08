@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Alessandro Pilotti
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CMD, isCommand, MAX_BLOCK, REPLY, splitSysex, unitId, type Codec, type Parsed } from './codec.ts';
+import { CMD, fileModel, isCommand, MAX_BLOCK, REPLY, splitSysex, unitId, type Codec, type Parsed } from './codec.ts';
 import { SbMidi } from './midi.ts';
 import {
-  chunks, gainText, IO_NAME_LEN, Memory, modelByCode, NAME_CHARS, NAME_LEN, Preset, presetReads, runs, SB8B,
+  chunks, gainText, IO_NAME_LEN, Memory, MODELS, modelByCode, NAME_CHARS, NAME_LEN, Preset, presetReads, runs, SB8B, SBGL,
   SWEEP_SHORT, type ModelSpec, type Range,
 } from './model.ts';
 import { rememberSyxName, saveSyx } from './savefile.ts';
@@ -51,8 +51,13 @@ class Cancelled extends Error {
 
 export class App {
   // ---- data
-  spec: ModelSpec = SB8B;
+  /** The model that answered the poll (the 8B until one does). Reads make memory of this model. */
+  unit: ModelSpec = SB8B;
   bank = new Memory();
+  /** The model of the memory the editor holds: the panel, matrix, list and menus follow it. */
+  get spec(): ModelSpec {
+    return this.bank.spec;
+  }
   /** What the unit is known to hold (last read or written); null until the unit is read. */
   baseline: Memory | null = null;
   current = 0;
@@ -85,6 +90,9 @@ export class App {
   private contLed = led('amber');
   private modelNum = h('span', { class: 'sb-num', text: '8B' });
   private matrixEl!: HTMLElement;
+  /** The model the matrix grid was built for. */
+  private matrixSpec: ModelSpec | null = null;
+  private libList!: HTMLElement;
   private matrixTitle!: HTMLElement;
   private matrixExtra!: HTMLElement;
   private cells: HTMLElement[][] = [];
@@ -108,12 +116,46 @@ export class App {
   private fileInput!: HTMLInputElement;
 
   constructor(private root: HTMLElement, private codec: Codec) {
-    this.restore();
+    const restored = this.restore();
     this.build();
     this.wireMidi();
     this.wireKeyboard();
     this.render();
+    // First start (nothing saved in this browser): ask which Switchblade, so the panel, matrix and list fit it.
+    if (!restored) this.askModel();
     void this.autoConnect();
+  }
+
+  /** The first-start question: which model's memory to start from. FIND UNIT + READ ALL or LOAD change it later. */
+  private askModel(): void {
+    const dlg = h('dialog', { class: 'model-pick', 'aria-labelledby': 'model-pick-title' });
+    const pick = (m: ModelSpec) => {
+      this.unit = m;
+      this.bank = new Memory(m);
+      this.baseline = null;
+      this.current = 0;
+      dlg.close();
+      dlg.remove();
+      this.status(`Starting with a blank ${m.name} (${m.ins} × ${m.outs}, ${m.presets} presets). FIND UNIT and READ ALL load the unit itself.`);
+      this.render();
+    };
+    // Only the models read on real hardware (the 8 shares the 8B's map but none has been tested).
+    const choices = [SB8B, SBGL].map((m) => {
+      const b = h('button', { class: 'rack-btn model-btn' },
+        h('b', { text: m.name.replace(/^Switchblade\s*/, '').toUpperCase() }),
+        h('span', { text: `${m.ins} × ${m.outs} · ${m.presets} presets · ${m.relays} relays` }));
+      b.addEventListener('click', () => pick(m));
+      return b;
+    });
+    dlg.append(
+      h('div', { class: 'midi-title', id: 'model-pick-title', text: 'WHICH SWITCHBLADE?' }),
+      h('p', { text: 'Pick the model you have, so the panel, matrix and preset list match it. The model is printed on the right of the front panel.' }),
+      h('div', { class: 'model-choices' }, ...choices),
+      h('p', { class: 'silk', text: 'More than one Switchblade model? No worries, the editor follows the one you use: FIND UNIT and READ ALL switch to the model that answers, and LOAD .SYX to the model of the file.' }));
+    // A choice is needed: Esc doesn't close it.
+    dlg.addEventListener('cancel', (e) => e.preventDefault());
+    this.root.append(dlg);
+    dlg.showModal();
   }
 
   // =========================================================================
@@ -170,9 +212,14 @@ export class App {
     if (this.menu === 'play') this.go('group');
     else if (this.menu === 'group') {
       if (this.group === 2) return this.status('The preset manager is not decoded yet: set it on the unit.');
-      this.go(this.group === 0 ? next(PRESET_MENUS, 0) : next(SETUP_MENUS, 0));
+      this.go(this.group === 0 ? next(PRESET_MENUS, 0) : next(this.setupMenus, 0));
     } else if (PRESET_MENUS.includes(this.menu)) this.go(next(PRESET_MENUS, PRESET_MENUS.indexOf(this.menu) + 1));
-    else this.go(next(SETUP_MENUS, SETUP_MENUS.indexOf(this.menu) + 1));
+    else this.go(next(this.setupMenus, this.setupMenus.indexOf(this.menu) + 1));
+  }
+
+  /** SETUP menus; RELAY TYPES only where its byte is known (not on the GL yet). */
+  private get setupMenus(): Menu[] {
+    return SETUP_MENUS.filter((m) => m !== 'relaytype' || this.bank.setup.hasRelayTypes);
   }
 
   private go(menu: Menu, field = 0): void {
@@ -366,8 +413,9 @@ export class App {
   initPreset(): void {
     if (this.menu === 'wait') return;
     const k = this.current;
-    if (!confirm(`Clear preset ${k + 1} "${this.preset.name.trim()}"? It becomes an empty preset named NOT NAMED ${two(k + 1)}. The unit keeps its copy until you WRITE.`)) return;
-    Preset.fill(this.preset.data, k);
+    const blank = this.spec.blankName(k);
+    if (!confirm(`Clear preset ${k + 1} "${this.preset.name.trim()}"? It becomes an empty preset named ${blank}. The unit keeps its copy until you WRITE.`)) return;
+    Preset.fill(this.preset.data, blank);
     this.status(`Preset ${k + 1} cleared.`);
     this.changed();
   }
@@ -561,7 +609,7 @@ export class App {
   private adoptModel(code: number): void {
     this.modelCode = code;
     const m = modelByCode(code);
-    if (m?.supported) this.spec = m;
+    if (m?.supported) this.unit = m;
   }
 
   private get modelName(): string {
@@ -575,7 +623,7 @@ export class App {
     const code = await this.pollChannel(this.channel);
     if (code === null) throw new Error(noReply(this.channel));
     this.adoptModel(code);
-    if (!modelByCode(code)?.supported) throw new Error(`Found a ${this.modelName}. Only the Switchblade 8 and 8B memory map is known so far.`);
+    if (!modelByCode(code)?.supported) throw new Error(`Found a ${this.modelName}. Only the Switchblade 8, 8B and GL memory maps are known so far.`);
     await this.askRevision();
     this.log(`${this.modelName} on channel ${this.channel + 1}, revision ${this.revision}`);
   }
@@ -624,11 +672,13 @@ export class App {
         this.adoptModel(code);
         if (!modelByCode(code)?.supported) {
           this.revision = null;
-          return this.status(`Found a ${this.modelName} on channel ${ch + 1}. Only the Switchblade 8 and 8B memory map is known so far.`);
+          return this.status(`Found a ${this.modelName} on channel ${ch + 1}. Only the Switchblade 8, 8B and GL memory maps are known so far.`);
         }
         await this.askRevision();
+        const switched = this.followUnit();
         return this.status(`Found a ${this.modelName} on channel ${ch + 1}, revision ${this.revision}` +
-          `${(this.revision ?? 0) < BLOCK_READS_FROM ? ' (older firmware: reads go a byte at a time)' : ''}. Press READ ALL.`);
+          `${(this.revision ?? 0) < BLOCK_READS_FROM ? ' (older firmware: reads go a byte at a time)' : ''}.` +
+          `${switched ? ` Switched the editor to a blank ${this.unit.name}.` : ''} Press READ ALL.`);
       }
       this.revision = null;
       this.modelCode = null;
@@ -636,21 +686,39 @@ export class App {
     });
   }
 
+  /**
+   * After FIND UNIT: when the unit is another model than the memory held (say an 8B after
+   * loading a GL file), switch to a blank memory of the unit's model, so the panel, matrix
+   * and list match it. Asks first when the memory held isn't blank. True when it switched.
+   */
+  private followUnit(): boolean {
+    const held = this.bank.spec;
+    if (held === this.unit) return false;
+    const blank = this.bank.equals(new Memory(held));
+    if (!blank && !confirm(`The editor holds ${held.name} memory, but the unit is a ${this.unit.name}. Switch to the ${this.unit.name}? ` +
+      `The ${held.name} memory here is cleared: SAVE .SYX first to keep it.`)) return false;
+    this.bank = new Memory(this.unit);
+    this.baseline = null;
+    this.current = Math.min(this.current, this.unit.presets - 1);
+    return true;
+  }
+
   readAll(): Promise<void> {
     if (this.baseline && this.unsentBytes && !confirm('Read the whole unit? Changes not written to the Switchblade will be lost.')) return Promise.resolve();
     return this.job('readAll', async () => {
       await this.ensureUnit();
-      const mem = this.bank.spec === this.spec ? this.bank.clone() : new Memory(this.spec);
+      const mem = this.bank.spec === this.unit ? this.bank.clone() : new Memory(this.unit);
       const plan: { label: string; r: Range }[] = [];
       for (const c of chunks(mem.regions()[1], MAX_BLOCK)) plan.push({ label: 'SETUP', r: c });
-      for (let k = 0; k < this.spec.presets; k++) for (const c of presetReads(mem, k)) plan.push({ label: `PRESET ${two(k + 1)}`, r: c });
+      for (let k = 0; k < this.unit.presets; k++) for (const c of presetReads(mem, k)) plan.push({ label: `PRESET ${three(k + 1)}`, r: c });
       for (const p of plan) {
         this.step(`READ ${p.label}`);
         mem.put(p.r.address, await this.read(p.r));
       }
       this.bank = mem;
       this.baseline = mem.clone();
-      this.status(`Read the setup and ${this.spec.presets} presets from the ${this.modelName}.`);
+      this.current = Math.min(this.current, this.unit.presets - 1);
+      this.status(`Read the setup and ${this.unit.presets} presets from the ${this.modelName}.`);
     });
   }
 
@@ -659,14 +727,20 @@ export class App {
     if (this.presetUnsent(k) && !confirm(`Read preset ${k + 1} from the unit? Its changes here will be lost.`)) return Promise.resolve();
     return this.job('readPreset', async () => {
       await this.ensureUnit();
-      if (this.bank.spec !== this.spec) this.bank = new Memory(this.spec);
-      for (const r of presetReads(this.bank, k)) {
-        this.step(`READ PRESET ${two(k + 1)}`);
+      if (this.bank.spec !== this.unit) {
+        // Another model's memory: start from a blank one of this unit's (nothing to compare against yet).
+        this.bank = new Memory(this.unit);
+        this.baseline = null;
+      }
+      const at = Math.min(k, this.unit.presets - 1);
+      this.current = at;
+      for (const r of presetReads(this.bank, at)) {
+        this.step(`READ PRESET ${three(at + 1)}`);
         const d = await this.read(r);
         this.bank.put(r.address, d);
         this.baseline?.put(r.address, d);
       }
-      this.status(`Read preset ${k + 1} "${this.bank.preset(k).name.trim()}".`);
+      this.status(`Read preset ${at + 1} "${this.bank.preset(at).name.trim()}".`);
     });
   }
 
@@ -681,6 +755,8 @@ export class App {
     if (!confirm(`Write changes (${what}) to the Switchblade? Each change is read back and checked.`)) return Promise.resolve();
     return this.job('write', async () => {
       await this.ensureUnit();
+      // Never write one model's memory to another: the addresses mean different things.
+      if (this.bank.spec !== this.unit) throw new Error(`The editor holds ${this.bank.spec.name} memory, but the unit is a ${this.unit.name}. READ ALL first.`);
       const id = unitId(this.channel);
       const blocks = (this.revision ?? 0) >= BLOCK_WRITES_FROM;
       const pieces = runs(addrs, blocks ? WRITE_BLOCK : 1);
@@ -728,14 +804,20 @@ export class App {
   async loadFile(file: File): Promise<void> {
     try {
       const msgs = splitSysex(new Uint8Array(await file.arrayBuffer())).filter((m) => this.codec.isSwitchblade(m));
-      const mem = this.bank.clone();
+      const parsed: (Parsed | null)[] = msgs.map((m) => {
+        try {
+          return this.codec.parse(m);
+        } catch {
+          return null;
+        }
+      });
+      const spec = fileModel(parsed.filter((d): d is Parsed => d !== null));
+      const other = spec !== this.bank.spec;
+      const mem = other ? new Memory(spec) : this.bank.clone();
       let stored = 0, skipped = 0, id = -1;
       let pending: { address: number } | null = null;
-      for (const m of msgs) {
-        let d: Parsed;
-        try {
-          d = this.codec.parse(m);
-        } catch {
+      for (const d of parsed) {
+        if (!d) {
           skipped++;
           continue;
         }
@@ -755,8 +837,13 @@ export class App {
       if (!stored) throw new Error(`${file.name}: no Switchblade memory found`);
       rememberSyxName(FILE_KEY, file.name);
       this.bank = mem;
+      if (other) {
+        // Another model's memory: what was read from the unit no longer applies.
+        this.baseline = null;
+        this.current = Math.min(this.current, spec.presets - 1);
+      }
       if (id >= 0 && (id & 0xf0) === 0x20 && this.revision === null) this.setChannel(id & 0x0f);
-      this.status(`Loaded ${stored} bytes from ${file.name}${skipped ? ` (${skipped} outside the presets and setup skipped)` : ''}.` +
+      this.status(`Loaded ${stored} bytes of ${spec.name} memory from ${file.name}${skipped ? ` (${skipped} outside the presets and setup skipped)` : ''}.` +
         `${this.baseline ? ' WRITE sends what differs from the unit.' : ' READ ALL, then WRITE, to send it to the unit.'}`);
       this.render();
     } catch (e) {
@@ -851,17 +938,24 @@ export class App {
     this.renderMidi();
   }
 
-  private restore(): void {
+  /** Settings and memory saved in this browser; false when there is no memory (first start). */
+  private restore(): boolean {
     const ch = Number(this.settings().channel ?? 0);
     this.channel = Number.isInteger(ch) && ch >= 0 && ch < 16 ? ch : 0;
     try {
       const m = JSON.parse(localStorage.getItem('sb-memory') ?? 'null');
       if (m?.bank) {
-        this.bank = new Memory(SB8B, fromB64(m.bank));
-        this.baseline = m.baseline ? new Memory(SB8B, fromB64(m.baseline)) : null;
-        this.current = Math.max(0, Math.min(SB8B.presets - 1, m.current ?? 0));
+        // The model the memory was saved as (older saves are 8B memory).
+        const found = modelByCode(m.model ?? SB8B.code);
+        const spec = found?.supported ? found : SB8B;
+        this.bank = new Memory(spec, fromB64(m.bank));
+        this.baseline = m.baseline ? new Memory(spec, fromB64(m.baseline)) : null;
+        this.current = Math.max(0, Math.min(spec.presets - 1, m.current ?? 0));
+        this.unit = spec;
+        return true;
       }
     } catch { /* ignore */ }
+    return false;
   }
 
   private persistTimer = 0;
@@ -870,7 +964,7 @@ export class App {
     this.persistTimer = window.setTimeout(() => {
       try {
         localStorage.setItem('sb-memory', JSON.stringify({
-          bank: toB64(this.bank.image), baseline: this.baseline ? toB64(this.baseline.image) : null, current: this.current,
+          model: this.bank.spec.code, bank: toB64(this.bank.image), baseline: this.baseline ? toB64(this.baseline.image) : null, current: this.current,
         }));
       } catch { /* storage unavailable */ }
     }, 300);
@@ -955,20 +1049,36 @@ export class App {
     this.matrixTitle = h('div', { class: 'silk mx-title' });
     this.matrixExtra = h('div', { class: 'mx-extra' });
     const grid = h('div', { class: 'mx-grid' });
-    grid.append(h('div', { class: 'mx-corner', text: 'IN ↓  OUT →' }));
-    for (let o = 0; o < 8; o++) {
+    this.matrixEl = grid;
+    this.layoutMatrix();
+    return h('section', { class: 'unit matrix' }, this.ear(), h('div', { class: 'face' },
+      h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle),
+      grid, this.matrixExtra), this.ear());
+  }
+
+  /** (Re)build the grid for the memory's model: 8 × 8 or 16 × 16. */
+  private layoutMatrix(): void {
+    const grid = this.matrixEl, ins = this.spec.ins, outs = this.spec.outs;
+    this.matrixSpec = this.spec;
+    this.outHeads = [];
+    this.inHeads = [];
+    this.cells = [];
+    grid.replaceChildren(h('div', { class: 'mx-corner', text: 'IN ↓  OUT →' }));
+    grid.style.setProperty('--outs', String(outs));
+    grid.classList.toggle('wide', outs > 8);
+    for (let o = 0; o < outs; o++) {
       const head = h('div', { class: 'mx-head out', title: `Click to name OUT ${o + 1} (setup, sent to the unit with WRITE)` });
       head.addEventListener('click', () => this.editIoName(true, o));
       this.outHeads.push(head);
       grid.append(head);
     }
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < ins; i++) {
       const head = h('div', { class: 'mx-head in', title: `Click to name IN ${i + 1} (setup, sent to the unit with WRITE)` });
       head.addEventListener('click', () => this.editIoName(false, i));
       this.inHeads.push(head);
       grid.append(head);
       const row: HTMLElement[] = [];
-      for (let o = 0; o < 8; o++) {
+      for (let o = 0; o < outs; o++) {
         const cell = h('button', { class: 'mx-cell' });
         cell.addEventListener('click', () => this.editPatch(i, o));
         row.push(cell);
@@ -976,10 +1086,6 @@ export class App {
       }
       this.cells.push(row);
     }
-    this.matrixEl = grid;
-    return h('section', { class: 'unit matrix' }, this.ear(), h('div', { class: 'face' },
-      h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle),
-      grid, this.matrixExtra), this.ear());
   }
 
   /**
@@ -1029,7 +1135,7 @@ export class App {
   private buildMidiUnit(): HTMLElement {
     this.inSel = h('select', { 'aria-label': 'MIDI input' });
     this.outSel = h('select', { 'aria-label': 'MIDI output' });
-    this.chSel = h('select', { 'aria-label': 'Switchblade MIDI channel', title: 'The Switchblade\'s own MIDI channel (I/O DEF menu, past OUT 8). FIND UNIT sets it.' });
+    this.chSel = h('select', { 'aria-label': 'Switchblade MIDI channel', title: 'The Switchblade\'s own MIDI channel (I/O DEF menu, after the last output). FIND UNIT sets it.' });
     for (let i = 0; i < 16; i++) this.chSel.append(h('option', { value: String(i), text: String(i + 1) }));
     this.chSel.value = String(this.channel);
     this.inSel.addEventListener('change', () => { this.midi.selectInput(this.inSel.value || null); this.saveSettings(); this.renderMidi(); });
@@ -1068,7 +1174,8 @@ export class App {
 
   private buildLibrary(): HTMLElement {
     const list = h('div', { class: 'lib-list', role: 'listbox', 'aria-label': 'Presets' });
-    for (let k = 0; k < SB8B.presets; k++) {
+    this.libList = list;
+    for (let k = 0; k < Math.max(...MODELS.filter((m) => m.supported).map((m) => m.presets)); k++) {
       const row = h('div', { class: 'lib-row', role: 'option' });
       row.addEventListener('click', () => this.selectPreset(k));
       row.addEventListener('dblclick', () => this.editPresetName(k));
@@ -1216,27 +1323,31 @@ export class App {
   }
 
   private renderMatrix(): void {
-    const p = this.preset, off = this.spec.gainOffsetDb;
+    if (this.matrixSpec !== this.spec) this.layoutMatrix();
+    const p = this.preset, off = this.spec.gainOffsetDb, ins = this.spec.ins, outs = this.spec.outs;
     this.matrixTitle.textContent = `PRESET ${two(this.current + 1)} ${p.name.trim()} · click a crosspoint to edit it on the LCD, then DOWN / UP/DOIT (↓ / ↑) change the gain · ▲ ▼ = controller`;
     const ed = this.ioEditing;
-    for (let o = 0; o < 8; o++) {
+    for (let o = 0; o < Math.max(ins, outs); o++) {
       const name = (out: boolean) => {
         const el = h('span', { text: (out ? this.bank.setup.outName(o) : this.bank.setup.inName(o)).trim() });
         if (this.nameUnsent(out, o)) el.append(h('em', { class: 'unsent', text: '*', title: 'Name not written to the unit' }));
         return el;
       };
-      if (!(ed?.out && ed.j === o)) this.outHeads[o].replaceChildren(h('b', { text: `OUT ${o + 1}` }), name(true));
-      if (!(ed && !ed.out && ed.j === o)) this.inHeads[o].replaceChildren(h('b', { text: `IN ${o + 1}` }), name(false));
+      if (o < outs && !(ed?.out && ed.j === o)) this.outHeads[o].replaceChildren(h('b', { text: `OUT ${o + 1}` }), name(true));
+      if (o < ins && !(ed && !ed.out && ed.j === o)) this.inHeads[o].replaceChildren(h('b', { text: `IN ${o + 1}` }), name(false));
     }
     const shown = new Set<number>();
-    for (let i = 0; i < 8; i++) {
-      for (let o = 0; o < 8; o++) {
+    // 16 columns leave no room for " dB" in a range: the column is narrower.
+    const wide = outs > 8;
+    for (let i = 0; i < ins; i++) {
+      for (let o = 0; o < outs; o++) {
         const s = p.find(i, o);
         const cell = this.cells[i][o];
         const g = s >= 0 ? p.slot(s) : null;
         if (g) shown.add(s);
         const db = (c: number) => gainText(c, off).replace('dB', ' dB');
         cell.textContent = !g ? '·' : g.start === g.end ? db(g.start)
+          : wide ? `${gainText(g.start, off, false)}→${gainText(g.end, off, false)}${g.up ? '▲' : '▼'}`
           : `${db(g.start)} → ${db(g.end)} ${g.up ? '▲' : '▼'}`;
         cell.classList.toggle('on', !!g);
         cell.classList.toggle('sel', this.menu === 'patch' && this.patchIn === i && this.patchOut === o);
@@ -1254,10 +1365,12 @@ export class App {
   /** The list's relay column: one toggle per relay, lit when the preset closes it. */
   private relayCell(k: number, p: Preset): HTMLElement {
     return h('span', { class: 'relays' }, ...Array.from({ length: this.spec.relays }, (_, i) => {
-      const on = p.relay(i), type = this.bank.setup.relayPulse(i) ? 'pulse (P)' : 'steady state (S)';
+      const s = this.bank.setup, on = p.relay(i);
+      const type = !s.hasRelayTypes ? 'type set on the unit (SETUP → CONTROL OUTPUT CONFIGURATION)'
+        : `type ${s.relayPulse(i) ? 'pulse (P)' : 'steady state (S)'} (SETUP → RELAY TYPES)`;
       const b = h('button', {
         class: `relay-tgl${on ? ' on' : ''}`, text: String(i + 1), 'aria-pressed': String(on),
-        title: `Preset ${k + 1}: relay ${i + 1} ${on ? 'on (closed)' : 'off (open)'}, type ${type} (SETUP → RELAY TYPES). Double-click to turn it ${on ? 'off' : 'on'}.`,
+        title: `Preset ${k + 1}: relay ${i + 1} ${on ? 'on (closed)' : 'off (open)'}, ${type}. Double-click to turn it ${on ? 'off' : 'on'}.`,
       });
       // A click selects the row as usual; a double-click switches the relay (not naming the preset).
       b.addEventListener('dblclick', (e) => { e.stopPropagation(); this.toggleRelay(k, i); });
@@ -1284,6 +1397,9 @@ export class App {
     this.libBtns.paste.textContent = 'PASTE';
     this.libBtns.paste.disabled = !this.clipboard || this.menu === 'wait';
     this.libBtns.init.disabled = this.menu === 'wait';
+    // Two columns of rows, and room for each relay's toggle.
+    this.libList.style.setProperty('--rows', String(Math.ceil(this.spec.presets / 2)));
+    this.libList.parentElement!.parentElement!.style.setProperty('--relays', String(this.spec.relays));
     for (let k = 0; k < this.libRows.length; k++) {
       const row = this.libRows[k];
       row.hidden = k >= this.spec.presets;
@@ -1292,7 +1408,8 @@ export class App {
       const n = p.patches().length;
       const pcs = Array.from({ length: 16 }, (_, o) => p.programChange(o)).filter((v) => v !== null).length;
       // The relay types (S/P, setup) are in the signature so the toggles' tooltips follow them.
-      const relays = Array.from({ length: this.spec.relays }, (_, i) => `${p.relay(i) ? i + 1 : '-'}${this.bank.setup.relayPulse(i) ? 'P' : 'S'}`).join('');
+      const s = this.bank.setup;
+      const relays = Array.from({ length: this.spec.relays }, (_, i) => `${p.relay(i) ? i + 1 : '-'}${s.hasRelayTypes ? (s.relayPulse(i) ? 'P' : 'S') : ''}`).join('');
       const cells = [String(k + 1), p.name.trimEnd(), n ? String(n) : '—', p.sweepType ? SWEEP_SHORT[p.sweepType] : '', relays, pcs ? String(pcs) : '', this.presetUnsent(k) ? '*' : ''];
       // Rebuild a row only when its text changes: replacing the cells under the pointer
       // between the two clicks of a double-click would stop the browser from firing dblclick.

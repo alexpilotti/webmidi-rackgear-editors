@@ -9,7 +9,7 @@ screen is laid out like the unit's own front panel.
 | [`ada_mp1/`](ada_mp1/) | ADA MP-1 MIDI programmable tube preamp | [ada_mp1/README.md](ada_mp1/README.md) |
 | [`korg_a2/`](korg_a2/) | Korg A2 Performance Signal Processor | [korg_a2/README.md](korg_a2/README.md) |
 | [`marshall_jmp1/`](marshall_jmp1/) | Marshall JMP-1 valve MIDI pre-amp | [marshall_jmp1/README.md](marshall_jmp1/README.md) |
-| [`soundsculpture_switchblade/`](soundsculpture_switchblade/) | Sound Sculpture Switchblade audio matrix (8 / 8B) | [soundsculpture_switchblade/README.md](soundsculpture_switchblade/README.md) |
+| [`soundsculpture_switchblade/`](soundsculpture_switchblade/) | Sound Sculpture Switchblade audio matrix (8 / 8B / GL) | [soundsculpture_switchblade/README.md](soundsculpture_switchblade/README.md) |
 | [`tc_gforce/`](tc_gforce/) | TC Electronic G-Force guitar effects processor | [tc_gforce/README.md](tc_gforce/README.md) |
 
 ## Use them online

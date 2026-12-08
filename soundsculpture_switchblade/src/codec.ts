@@ -4,6 +4,8 @@
 // TypeScript wrapper around the AssemblyScript/WebAssembly Switchblade SysEx
 // codec (assembly/index.ts, format in docs/SYSEX_FORMAT.md).
 
+import { modelByCode, SB8B, SBGL, type ModelSpec } from './model.ts';
+
 interface CodecExports {
   memory: WebAssembly.Memory;
   inPtr(): number;
@@ -145,4 +147,16 @@ export function splitSysex(bytes: Uint8Array): Uint8Array[] {
     }
   }
   return msgs;
+}
+
+/**
+ * The model a file's memory belongs to: the poll reply in it (the test page's replies file),
+ * else the addresses: only the GL has memory from its setup at 0xBBA0 on. Otherwise the 8B.
+ */
+export function fileModel(msgs: Parsed[]): ModelSpec {
+  const poll = msgs.find((d) => d.kind === REPLY.poll && d.data.length);
+  const m = poll ? modelByCode(poll.data[0]) : null;
+  if (m?.supported) return m;
+  const addrs = msgs.filter((d) => d.kind === CMD.writeBlock || d.kind === CMD.writeByte || d.kind === CMD.readBlock || d.kind === CMD.readByte).map((d) => d.address);
+  return addrs.some((a) => a >= SBGL.setupBase) ? SBGL : SB8B;
 }

@@ -26,23 +26,50 @@ export interface ModelSpec {
   gainOffsetDb: number;
   /** Relay (control) outputs on the rear panel. */
   relays: number;
+  /** Where the setup keeps each field. */
+  setup: SetupLayout;
+  /** Name of an empty preset k (0-based) as the unit stores it. */
+  blankName: (k: number) => string;
   /** False for models whose memory map is not known yet. */
   supported: boolean;
 }
 
+/** Offsets in the setup. Names are 8 characters per jack, channels one byte per output, remote-adjust one bit per output. */
+export interface SetupLayout {
+  /** Relay types (S / P), one bit per relay; null where it hasn't been found. */
+  relayTypes: number | null;
+  inNames: number;
+  outNames: number;
+  channels: number;
+  ccDown: number;
+  ccUp: number;
+  remoteAdjust: number;
+}
+
+/** 8 / 8B (BladeEdit's parser at 0x4344B8; relay types found on a real 8B). */
+export const SETUP_8B: SetupLayout = { relayTypes: 0, inNames: 1, outNames: 129, channels: 257, ccDown: 278, ccUp: 279, remoteAdjust: 280 };
+/** GL: names, channels and flags at BladeEdit's GL offsets, confirmed by a real GL's read (not in the repository). Relay types not found yet. */
+export const SETUP_GL: SetupLayout = { relayTypes: null, inNames: 0x70, outNames: 0xf0, channels: 0x170, ccDown: 0x185, ccUp: 0x186, remoteAdjust: 0x187 };
+
 const FAMILY_8B = {
   ins: 8, outs: 8, presets: 75, presetBase: 0x8000, presetSize: 99, setupBase: 0x9d0f, setupSize: 741,
-  gainOffsetDb: 0, relays: 2,
+  gainOffsetDb: 0, relays: 2, setup: SETUP_8B, blankName: (k: number) => `NOT NAMED ${String(k + 1).padStart(2, '0')}`,
 };
 
 export const SB8B: ModelSpec = { code: 0x03, name: 'Switchblade 8B', ...FAMILY_8B, supported: true };
 
-/** Poll reply byte → model. Only the 8 and 8B memory map is known; the others are listed so the poll can name them. */
+/** The GL: 16 × 16, 4 relays, same preset layout as the 8B. 125 presets (a real GL's read; some GLs have 75). */
+export const SBGL: ModelSpec = {
+  ...FAMILY_8B, code: 0x05, name: 'Switchblade GL', ins: 16, outs: 16, presets: 125, relays: 4,
+  setupBase: 0xbba0, setupSize: 816, setup: SETUP_GL, blankName: (k: number) => `NO NAME ${String(k + 1).padStart(3, '0')}`, supported: true,
+};
+
+/** Poll reply byte → model. The 8, 8B and GL maps are known; the others are listed so the poll can name them. */
 export const MODELS: ModelSpec[] = [
   SB8B,
   { code: 0x02, name: 'Switchblade 8', ...FAMILY_8B, supported: true },
-  { code: 0x05, name: 'Switchblade GL', ...FAMILY_8B, setupBase: 0xbba0, setupSize: 816, supported: false },
-  { code: 0x01, name: 'Switchblade GL (older)', ...FAMILY_8B, setupBase: 0xbba0, setupSize: 816, supported: false },
+  SBGL,
+  { ...SBGL, code: 0x01, name: 'Switchblade GL (older)', supported: false },
   { code: 0x06, name: 'Switchblade 8F', ...FAMILY_8B, presetBase: 0, presetSize: 127, setupBase: 0x3c43, supported: false },
   { code: 0x0b, name: 'Switchblade ET', ...FAMILY_8B, presetBase: 0, presetSize: 199, setupBase: 0xec43, supported: false },
 ];
@@ -217,11 +244,11 @@ export class Preset {
     this.data.set(o.data);
   }
 
-  /** An empty preset as a factory-fresh unit holds it (presets 2-75 of a real 8B). */
-  static fill(d: Uint8Array, k: number): void {
+  /** An empty preset as a factory-fresh unit holds it (presets 2-75 of a real 8B), named `name`. */
+  static fill(d: Uint8Array, name: string): void {
     d.fill(0);
     d.fill(0xff, PC, PC + 16);
-    putText(d, NAME, NAME_LEN, `NOT NAMED ${String(k + 1).padStart(2, '0')}`);
+    putText(d, NAME, NAME_LEN, name);
     d[SWEEP_TIME] = 1;
   }
 
@@ -231,75 +258,75 @@ export class Preset {
 }
 
 // ---------------------------------------------------------------------------
-// Setup (741 bytes on the 8 / 8B)
+// Setup (741 bytes on the 8 / 8B, 816 on the GL; offsets in SetupLayout)
 
 export const IO_NAME_LEN = 8;
-/** Relay types (CONTROL OUTPUT CONFIGURATION): bit 0 relay 1, bit 1 relay 2; set = P (pulse), clear = S (steady). Found on a real 8B. */
-const RELAY_TYPES = 0;
-const IN_NAMES = 1;
-const OUT_NAMES = 129;
-const OUT_CHANNELS = 257;
-const CC_DOWN = 278;
-const CC_UP = 279;
-const REMADJ = 280;
 
 export class Setup {
   readonly data: Uint8Array;
-  constructor(data: Uint8Array) {
+  readonly layout: SetupLayout;
+  constructor(data: Uint8Array, layout: SetupLayout = SETUP_8B) {
     this.data = data;
+    this.layout = layout;
   }
 
   inName(i: number): string {
-    return textAt(this.data, IN_NAMES + IO_NAME_LEN * i, IO_NAME_LEN);
+    return textAt(this.data, this.layout.inNames + IO_NAME_LEN * i, IO_NAME_LEN);
   }
   setInName(i: number, s: string): void {
-    putText(this.data, IN_NAMES + IO_NAME_LEN * i, IO_NAME_LEN, s);
+    putText(this.data, this.layout.inNames + IO_NAME_LEN * i, IO_NAME_LEN, s);
   }
   outName(o: number): string {
-    return textAt(this.data, OUT_NAMES + IO_NAME_LEN * o, IO_NAME_LEN);
+    return textAt(this.data, this.layout.outNames + IO_NAME_LEN * o, IO_NAME_LEN);
   }
   setOutName(o: number, s: string): void {
-    putText(this.data, OUT_NAMES + IO_NAME_LEN * o, IO_NAME_LEN, s);
+    putText(this.data, this.layout.outNames + IO_NAME_LEN * o, IO_NAME_LEN, s);
   }
 
   /** MIDI channel (0-15) of the device on output `o`, or null (0xFF). */
   outChannel(o: number): number | null {
-    const v = this.data[OUT_CHANNELS + o];
+    const v = this.data[this.layout.channels + o];
     return v === 0xff ? null : v & 0x0f;
   }
   setOutChannel(o: number, ch: number | null): void {
-    this.data[OUT_CHANNELS + o] = ch === null ? 0xff : ch & 0x0f;
+    this.data[this.layout.channels + o] = ch === null ? 0xff : ch & 0x0f;
   }
 
   get ccDown(): number {
-    return this.data[CC_DOWN];
+    return this.data[this.layout.ccDown];
   }
   set ccDown(v: number) {
-    this.data[CC_DOWN] = v & 0x7f;
+    this.data[this.layout.ccDown] = v & 0x7f;
   }
   get ccUp(): number {
-    return this.data[CC_UP];
+    return this.data[this.layout.ccUp];
   }
   set ccUp(v: number) {
-    this.data[CC_UP] = v & 0x7f;
+    this.data[this.layout.ccUp] = v & 0x7f;
   }
 
   /** Remote adjust ("final output") flag of output `o`. */
   remoteAdjust(o: number): boolean {
-    return (this.data[REMADJ + (o >> 3)] & (1 << (o & 7))) !== 0;
+    return (this.data[this.layout.remoteAdjust + (o >> 3)] & (1 << (o & 7))) !== 0;
   }
   setRemoteAdjust(o: number, on: boolean): void {
-    const i = REMADJ + (o >> 3), m = 1 << (o & 7);
+    const i = this.layout.remoteAdjust + (o >> 3), m = 1 << (o & 7);
     this.data[i] = on ? this.data[i] | m : this.data[i] & ~m;
   }
 
-  /** True when relay `i` is set to P (pulse), false for S (steady state). */
+  /** True when the relay types' location is known for this model. */
+  get hasRelayTypes(): boolean {
+    return this.layout.relayTypes !== null;
+  }
+  /** True when relay `i` is set to P (pulse), false for S (steady state) or where the types aren't known. */
   relayPulse(i: number): boolean {
-    return (this.data[RELAY_TYPES] & (1 << i)) !== 0;
+    const at = this.layout.relayTypes;
+    return at !== null && (this.data[at] & (1 << i)) !== 0;
   }
   setRelayPulse(i: number, pulse: boolean): void {
-    const m = 1 << i;
-    this.data[RELAY_TYPES] = pulse ? this.data[RELAY_TYPES] | m : this.data[RELAY_TYPES] & ~m;
+    const at = this.layout.relayTypes, m = 1 << i;
+    if (at === null) return;
+    this.data[at] = pulse ? this.data[at] | m : this.data[at] & ~m;
   }
 
   equals(o: Setup): boolean {
@@ -307,12 +334,13 @@ export class Setup {
   }
 
   /** Names blank, no channels, controllers 7 (▼) and 0 (▲); everything else zero. */
-  static fill(d: Uint8Array): void {
+  static fill(d: Uint8Array, layout: SetupLayout = SETUP_8B): void {
     d.fill(0);
-    d.fill(0x20, IN_NAMES, OUT_CHANNELS);
-    d.fill(0xff, OUT_CHANNELS, OUT_CHANNELS + 16);
-    d[CC_DOWN] = 7;
-    d[CC_UP] = 0;
+    d.fill(0x20, layout.inNames, layout.inNames + 16 * IO_NAME_LEN);
+    d.fill(0x20, layout.outNames, layout.outNames + 16 * IO_NAME_LEN);
+    d.fill(0xff, layout.channels, layout.channels + 16);
+    d[layout.ccDown] = 7;
+    d[layout.ccUp] = 0;
   }
 }
 
@@ -336,8 +364,8 @@ export class Memory {
       if (image.length !== len) throw new Error(`Memory image is ${image.length} bytes, expected ${len} for the ${spec.name}`);
       this.image.set(image);
     } else {
-      for (let k = 0; k < spec.presets; k++) Preset.fill(this.presetBytes(k), k);
-      Setup.fill(this.setupBytes());
+      for (let k = 0; k < spec.presets; k++) Preset.fill(this.presetBytes(k), spec.blankName(k));
+      Setup.fill(this.setupBytes(), spec.setup);
     }
   }
 
@@ -358,7 +386,7 @@ export class Memory {
     return new Preset(this.presetBytes(k));
   }
   get setup(): Setup {
-    return new Setup(this.setupBytes());
+    return new Setup(this.setupBytes(), this.spec.setup);
   }
 
   presetAddress(k: number): number {

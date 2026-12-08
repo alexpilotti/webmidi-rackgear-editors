@@ -295,21 +295,22 @@ User docs are in `ada_mp1/README.md`. Software 2.x only (2.01 confirmed).
 
 ## Sound Sculpture Switchblade (`soundsculpture_switchblade/`)
 
-User docs are in `soundsculpture_switchblade/README.md`. The 8 and 8B memory
-map is known; the user owns an 8B (revision 38). Other models are detected
-by the poll and refused until their maps are decoded.
+User docs are in `soundsculpture_switchblade/README.md`. The 8, 8B and GL
+memory maps are known; the user owns an 8B (revision 38), and a GL and an 8F
+were read once with the test page. The 8F and ET are detected by the poll and
+refused until their maps are decoded.
 
 | Path (in `soundsculpture_switchblade/`) | Role |
 |---|---|
 | `assembly/index.ts` | Framing `F0 00 01 18 id …`, nibble packing, request builders, reply parser → `public/sbcodec.wasm` |
-| `src/model.ts` | `ModelSpec` per poll code, `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes), gain table |
+| `src/model.ts` | `ModelSpec` per poll code (with its `SetupLayout`: 8B or GL offsets), `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes on the 8B, 816 on the GL), gain table |
 | `src/midi.ts` | `SbMidi`: raw SysEx listener, request / reply via `waitForSysex` |
 | `src/ui/components.ts` | `CharLcd` (2 × 20), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual: setup, menus, Preset Manager, remote commands; has text, so `pdftotext` works. Printed page numbers are cited (PDF page = printed + 1) |
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (16 × 16, 4 relays, 75 or 125 presets); has text |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (8 × 8, at most 16 connections, 2 relays); has text. It names a "Switchblade System Exclusive Command Set" document, not found yet |
 | `docs/SYSEX_FORMAT.md` | The protocol and memory map, recovered from BladeEdit 4.04 by static analysis, with the 8B results |
-| `docs/samples/` | The first read of the user's 8B (log, replies `.syx`, memory image `0x8000`–`0x9FF3`) three reads that differ only in the relay types (S/P) |
+| `docs/samples/` | The first read of the user's 8B (log, replies `.syx`, memory image `0x8000`–`0x9FF3`), and three reads that differ only in the relay types (S/P). The tests check the 8B reads, and the GL map against a made-up GL memory. The GL and 8F reads belong to their owner: never add them to the repository |
 | `tools/sysex-test.html` | Standalone read-only test page (sends only `0C`, `12`, `09`, `10`, `04`). One button after CONNECT (READ AND SAVE) finds the ports and channel, picks the 8B, GL, 8F or ET map from the poll, reads from the first preset to the end of the setup, falls back to `09` when blocks get no answer, returns the unit to PLAY on preset 1 and saves everything in one `.zip`; the step-by-step tools are under Advanced |
 
 ### Switchblade rules
@@ -329,7 +330,14 @@ by the poll and refused until their maps are decoded.
   writes work on the user's 8B (revision 38); `11` writes are untested.
   WRITE stays disabled until the unit is read.
 - **Files:** `.syx` files hold `11` block writes of the presets and setup. LOAD
-  also accepts the test page's replies file (echoed `10` + `P`).
+  also accepts the test page's replies file (echoed `10` + `P`). LOAD picks
+  the model from the file (`fileModel()` in `src/codec.ts`): its poll reply,
+  else GL when it has addresses from the GL setup (`0xBBA0`), else 8B.
+- **Two models in the app:** `unit` is the model that answered the poll;
+  `spec` is the model of the memory held (`bank.spec`), which the panel,
+  matrix (8 × 8 or 16 × 16), list (75 or 125) and menus follow. WRITE refuses
+  when they differ. On the first start (no `sb-memory` saved) a dialog asks
+  for the model. The GL has no RELAY TYPES menu (its byte isn't found).
 - **Panel look.** From the user's photo of their 8B: black panel with gold
   legends (`--gold`); "BALANCED CONTINUOUS MATRIX ROUTING SYSTEM" in spaced
   italics along the top; the brand on the left in ordinary fonts (no logo

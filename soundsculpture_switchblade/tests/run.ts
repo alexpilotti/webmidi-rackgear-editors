@@ -3,8 +3,8 @@
 
 // Minimal test runner: node --experimental-strip-types tests/run.ts
 import { readFileSync } from 'node:fs';
-import { CMD, codecFromInstance, isCommand, REPLY, splitSysex, unitId } from '../src/codec.ts';
-import { chunks, gainText, Memory, modelByCode, Preset, presetReads, runs, SB8B } from '../src/model.ts';
+import { CMD, codecFromInstance, fileModel, isCommand, REPLY, splitSysex, unitId } from '../src/codec.ts';
+import { chunks, gainText, Memory, modelByCode, Preset, presetReads, runs, SB8B, SBGL } from '../src/model.ts';
 
 let failures = 0;
 const test = (name: string, fn: () => void) => {
@@ -99,7 +99,7 @@ test('8B image: presets 2-75 are the empty factory presets', () => {
     const p = real.preset(k);
     eq([p.name, p.patches().length, p.sweepType, p.sweepTime, p.relayByte, p.programChange(0)], [`NOT NAMED ${String(k + 1).padStart(2, '0')}`, 0, 0, 1, 0, null], `preset ${k + 1}`);
     const fresh = new Uint8Array(99);
-    Preset.fill(fresh, k);
+    Preset.fill(fresh, SB8B.blankName(k));
     eq(arr(p.data), arr(fresh), `preset ${k + 1} bytes = Preset.fill`);
   }
 });
@@ -207,6 +207,105 @@ test('relay types: setup byte 0 (reads of a real 8B set to 1S 2S, 1P 2S, 1P 2P)'
   eq(m.diff(pp).filter((a) => a !== 0x9d0f + 282), []);
   m.setup.setRelayPulse(0, false);
   eq(m.setup.data[0], 0x02);
+});
+
+// A made-up GL memory: raw bytes written at the GL setup offsets (from BladeEdit), then read back
+// through the model. Made-up names; no real unit's data.
+const glBase = 0xbba0;
+const gl = new Memory(SBGL);
+{
+  const raw = (off: number, bytes: number[]) => gl.put(glBase + off, Uint8Array.from(bytes));
+  const text = (s: string) => Array.from(s.padEnd(8, ' '), (c) => c.charCodeAt(0));
+  for (let i = 0; i < 16; i++) raw(0x70 + 8 * i, text(`SRC ${i + 1}`));
+  for (let o = 0; o < 16; o++) raw(0xf0 + 8 * o, text(`DST ${o + 1}`));
+  raw(0x170, Array.from({ length: 16 }, (_, o) => (o === 2 ? 0x04 : o === 15 ? 0x0f : 0xff)));
+  raw(0x185, [11, 12, 0x01, 0x80]);
+  const p = gl.preset(99);
+  p.name = 'TEST CHAIN';
+  p.setPatch(0, 6, 15, 15, false);
+  p.setPatch(6, 10, 15, 15, false);
+  p.setPatch(15, 15, 11, 15, true);
+  p.setRelay(3, true);
+}
+
+test('GL: poll code 05 is a supported 16 × 16 with 4 relays and 125 presets', () => {
+  eq(modelByCode(0x05), SBGL);
+  eq([SBGL.ins, SBGL.outs, SBGL.relays, SBGL.presets, SBGL.supported], [16, 16, 4, 125, true]);
+  eq(gl.image.length, 0xbba0 + 816 - 0x8000, 'image 0x8000-0xBECF');
+  eq(modelByCode(0x01)?.supported, false, 'older GL (01) stays unsupported');
+});
+
+test('GL: setup names, channels and controllers at the GL offsets', () => {
+  const s = gl.setup;
+  eq(Array.from({ length: 16 }, (_, i) => s.inName(i).trimEnd()), Array.from({ length: 16 }, (_, i) => `SRC ${i + 1}`));
+  eq(Array.from({ length: 16 }, (_, o) => s.outName(o).trimEnd()), Array.from({ length: 16 }, (_, o) => `DST ${o + 1}`));
+  eq([s.outChannel(0), s.outChannel(2), s.outChannel(15)], [null, 4, 15]);
+  eq([s.ccDown, s.ccUp, s.remoteAdjust(0), s.remoteAdjust(1), s.remoteAdjust(15)], [11, 12, true, false, true]);
+  eq([s.hasRelayTypes, s.relayPulse(0)], [false, false], 'relay types not found on the GL yet');
+});
+
+test('GL: presets use the 8B layout with 16 jacks', () => {
+  const p = gl.preset(99);
+  eq(p.name, 'TEST CHAIN  ');
+  const io = (x: { input: number; output: number; start: number; end: number }) => [x.input + 1, x.output + 1, x.start, x.end];
+  eq(p.patches().map(io), [[1, 7, 15, 15], [7, 11, 15, 15], [16, 16, 11, 15]]);
+  eq([p.relay(3), p.relayByte], [true, 8]);
+  eq(gl.diff(new Memory(SBGL)).filter((a) => a < glBase).every((a) => a >= 0x8000 + 99 * 99 && a < 0x8000 + 100 * 99), true, 'only preset 100 changed');
+  eq([gl.preset(0).name, gl.preset(124).name], ['NO NAME 001 ', 'NO NAME 125 ']);
+});
+
+test('GL: a replies file (echoed 10 + P) reloads, and its L 05 reply marks it as GL memory', () => {
+  const id = unitId(1);
+  const nibbles = (d: Uint8Array) => Array.from(d).flatMap((b) => [b >> 4, b & 15]);
+  const msgs: Uint8Array[] = [codec.command(id, [CMD.poll]), Uint8Array.from([0xf0, 0x00, 0x01, 0x18, id, 0x4c, 0x05, 0xf7])];
+  for (const r of gl.regions()) for (const c of chunks(r, 64)) {
+    msgs.push(codec.readBlock(id, c.address, c.length));
+    msgs.push(Uint8Array.from([0xf0, 0x00, 0x01, 0x18, id, 0x50, ...nibbles(gl.image.slice(c.address - gl.start, c.address - gl.start + c.length)), 0xf7]));
+  }
+  const parsed = msgs.map((m) => codec.parse(m));
+  eq(fileModel(parsed), SBGL, 'from the L 05 reply');
+  const mem = new Memory(SBGL);
+  let pending = -1, stored = 0;
+  for (const d of parsed) {
+    if (d.kind === CMD.readBlock) pending = d.address;
+    else if (d.kind === REPLY.block && pending >= 0) {
+      stored += mem.put(pending, d.data);
+      pending = -1;
+    }
+  }
+  eq(stored, 125 * 99 + 816);
+  eq(mem.diff(gl), []);
+});
+
+test('GL: a saved .syx of 11 writes is recognised by its addresses and rebuilds the memory', () => {
+  const id = unitId(1);
+  const msgs: Uint8Array[] = [];
+  for (const r of gl.regions()) for (const c of chunks(r, 64)) msgs.push(codec.writeBlock(id, c.address, gl.image.slice(c.address - gl.start, c.address - gl.start + c.length)));
+  const parsed = msgs.map((m) => codec.parse(m));
+  eq(fileModel(parsed), SBGL, 'setup writes from 0xBBA0');
+  const back = new Memory(SBGL);
+  for (const d of parsed) back.put(d.address, d.data);
+  eq(back.diff(gl), []);
+  // An 8B file is still read as 8B.
+  const b8 = new Memory();
+  const p8 = b8.regions().flatMap((r) => chunks(r, 64)).map((c) => codec.parse(codec.writeBlock(0x20, c.address, b8.image.slice(c.address - b8.start, c.address - b8.start + c.length))));
+  eq(fileModel(p8), SB8B);
+});
+
+test('GL: edits use the GL offsets and keep the undecoded setup bytes', () => {
+  const m = gl.clone();
+  m.setup.setInName(15, 'VOX');
+  m.setup.setOutChannel(15, 3);
+  m.setup.setRemoteAdjust(14, true);
+  m.setup.setRelayPulse(0, true); // no-op: location unknown
+  const base = 0xbba0;
+  eq(m.diff(gl), [...Array.from({ length: 8 }, (_, i) => base + 0x70 + 15 * 8 + i).filter((a) => m.byte(a) !== gl.byte(a)), base + 0x17f, base + 0x188]);
+  const p = m.preset(2);
+  p.setPatch(15, 15, 15, 15, false);
+  p.setRelay(3, true);
+  eq([p.find(15, 15), p.relay(3), p.relayByte], [0, true, 8]);
+  const fresh = new Memory(SBGL);
+  eq([fresh.preset(0).name, fresh.preset(124).name, fresh.setup.ccDown, fresh.setup.outChannel(15)], ['NO NAME 001 ', 'NO NAME 125 ', 7, null]);
 });
 
 test('gain table', () => {

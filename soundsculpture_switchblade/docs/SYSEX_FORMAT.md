@@ -34,7 +34,7 @@ the byte the unit returns to a poll:
 | Switchblade ET | 11 | `0B` | `0x403CBF`; `0x41C054` |
 | (code 7) | 7 | `07` | `0x41C13F` |
 
-The 8, 8B and GL share one preset and setup layout (the "8B family" below).
+The 8, 8B and GL share one preset layout (the "8B family" below); the GL's setup has the same fields at other offsets.
 The 8F and ET use larger presets and their own setup maps; they are sketched
 at the end.
 
@@ -188,8 +188,23 @@ From the parser at `0x4344B8`–`0x434BDD`. Offsets are from `0x9D0F`.
 | 721–736 | Smart Insert CC numbers, 7 bits (`0x43490B`) |
 | 737–740 | Smart Insert types, four 2-bit fields per byte (`0x434812`) |
 
-The GL's 816-byte setup uses other offsets (names from 0x70, channels from
-0x170, flags at 0x187; same routine).
+## Setup (816 bytes, GL)
+
+BladeEdit reads it with the same routine at other offsets. Offsets are from
+`0xBBA0`; the names, channels and controllers were checked on a real GL's read
+(see below).
+
+| Offset | Content |
+|---|---|
+| `0x00`–`0x6F` | Not read by BladeEdit, not decoded. Kept as read |
+| `0x6F` | Perhaps the relay types (on the 8B they sit just before the input names), not confirmed |
+| `0x70`–`0xEF` | Input names IN 1–16, 8 characters each |
+| `0xF0`–`0x16F` | Output names OUT 1–16 |
+| `0x170`–`0x17F` | MIDI channel of the device on output 1–16 (`FF` = none) |
+| `0x185` | ▼ controller CC number |
+| `0x186` | ▲ controller CC number |
+| `0x187`–`0x188` | Remote-adjust flags, one bit per output |
+| `0x189`– | Not read by BladeEdit. Kept as read |
 
 When BladeEdit writes names it sends zero bytes as spaces (`0x430895`).
 
@@ -283,13 +298,40 @@ What it showed:
 
 ## Results from a GL and an 8F
 
-A GL and an 8F were polled with the test page (the logs belong to their
-owner and are not in the repository). Only the poll was run, so no memory
-was read yet:
+A GL and an 8F were polled and read once with the test page. The reads
+belong to their owner and are not in the repository; only these findings
+are kept.
 
 - Both echo every message, like the 8B.
 - The GL answers the poll with `05`, and the 8F with `06`: the codes in the
   table above.
+
+**GL** (revision reply `26` = 38):
+
+- Block reads (`10`) work. The image `0x8000`–`0xBECF` was read in seconds.
+- **125 presets** of 99 bytes from `0x8000` (to `0xB056`); `0xB057`–`0xBB9F`
+  holds only `00` and `FF`.
+- **The 8B's preset layout holds**, with 16 jacks in the slot nibbles: the
+  patches in the presets read made sense as the owner's rack. Empty presets
+  are named `NO NAME nnn`, as on the 8B.
+- **The setup** decodes at the offsets above (jack names, output channels,
+  controllers).
+
+**8F** (revision reply `32 2E 33 38`, ASCII "2.38", unlike the 8B's single
+byte):
+
+- **No answer to block reads** (`10`): `0x0000`–`0x408F` was read with `09`,
+  a byte at a time (about 12 minutes). `09` replies come as `I lo hi` like
+  the 8B's.
+- **121 presets of 127 bytes from 0** (BladeEdit's map): the name is at
+  `0x41`, 12 characters (empty ones are `NO NAME n`). `0x4E`–`0x58` read
+  `64 00 xx 00 64 00 xx 00 64 00 xx` on every preset, then `FF` × 24 and
+  zeros.
+- **Patch slots look like 4 bytes** from `0x00`: `g1 g2 jj 00`, where `jj`
+  is the output (high nibble) and input (low nibble), as on the 8B, and
+  `g1 g2` probably hold the gains (the 8F stores dB + 49 per BladeEdit; `0x31`
+  = 49 = 0 dB was seen). Not confirmed.
+- The setup (1101 bytes at `0x3C43`) is not decoded.
 
 ## Open questions for hardware
 
@@ -300,6 +342,10 @@ was read yet:
 - Program change "none": `0xFF` on every empty preset; still to check
   against a preset with a program change set.
 - Autosweep time code → milliseconds.
+- GL: where the relay types (S / P) are (`0x6F`?), and whether GLs with 75
+  presets use the same map.
+- 8F: the slot layout (which byte is which gain), and a read where the
+  presets are described.
 - Setup bytes 276 and 282–704. Byte 282 = `03` after visiting CONTROL OUTPUT
   CONFIGURATION: what does it hold?
 - Patch encoding on real patches: the user's unit holds none yet, so a few

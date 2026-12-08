@@ -90,7 +90,7 @@ button { font: inherit; color: inherit; }
    names in ordinary fonts, no logo artwork. */
 
 .sb { --gold: #d8c25e; }
-.sb .face { position: relative; height: 140px; padding: 22px 40px 0 44px; gap: 40px; }
+.sb .face { position: relative; height: 140px; padding: 22px 28px 0 40px; gap: 28px; }
 .gold { color: var(--gold); }
 .sb-title {
   position: absolute; top: 12px; left: 250px;
@@ -109,7 +109,7 @@ button { font: inherit; color: inherit; }
 .lcd-glass { display: flex; flex-direction: column; gap: 4px; }
 .lcd-row { display: flex; gap: 2px; }
 .lcd-cell {
-  width: 21px; height: 30px;
+  width: 20px; height: 30px;
   display: grid; place-items: center;
   font-family: Menlo, Consolas, monospace; font-size: 23px; font-weight: 600; line-height: 1;
   color: var(--lcd-ink); background: var(--lcd-off);
@@ -146,7 +146,7 @@ button { font: inherit; color: inherit; }
 .ind { display: flex; align-items: center; gap: 12px; font-size: 11px; letter-spacing: 0.02em; }
 .ind .led { width: 11px; height: 11px; border-radius: 50%; }
 
-.sb-model { margin-left: auto; position: relative; width: 280px; height: 100px; user-select: none; color: var(--gold); }
+.sb-model { margin-left: auto; position: relative; width: 230px; height: 100px; user-select: none; color: var(--gold); }
 .sb-name {
   position: absolute; left: 0; top: 46px; display: block; white-space: nowrap;
   font-size: 46px; font-style: italic; font-weight: 300; letter-spacing: 0.02em;
@@ -160,7 +160,7 @@ button { font: inherit; color: inherit; }
 .mx-title { font-size: 10px !important; }
 .mx-grid {
   display: grid;
-  grid-template-columns: 130px repeat(8, 1fr);
+  grid-template-columns: 130px repeat(var(--outs, 8), 1fr);
   gap: 3px;
   background: #0b0b0b;
   padding: 6px;
@@ -188,6 +188,11 @@ button { font: inherit; color: inherit; }
 .mx-cell:hover { border-color: var(--lcd-bg-2); }
 .mx-cell.on { background: #2a3312; color: #d8ef7a; border-color: #3d4a17; }
 .mx-cell.sel { outline: 2px solid var(--lcd-bg); outline-offset: -1px; }
+/* 16 × 16 (GL): narrower columns. */
+.mx-grid.wide { grid-template-columns: 96px repeat(var(--outs), 1fr); gap: 2px; }
+.mx-grid.wide .mx-head { padding: 2px 1px; font-size: 9px; }
+.mx-grid.wide .mx-head span { overflow: hidden; max-width: 100%; }
+.mx-grid.wide .mx-cell { height: 22px; font-size: 10px; padding: 0; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; }
 .mx-extra { font-family: Menlo, Consolas, monospace; font-size: 11px; color: var(--led-amber); }
 .mx-extra:empty { display: none; }
 
@@ -265,7 +270,7 @@ button { font: inherit; color: inherit; }
 }
 .lib-cols, .lib-row {
   display: grid;
-  grid-template-columns: 26px 1fr 54px 70px 48px 26px 14px;
+  grid-template-columns: 26px 1fr 54px 70px calc(var(--relays, 2) * 20px + 8px) 26px 14px;
   gap: 5px;
   align-items: center;
   padding: 2px 6px;
@@ -279,7 +284,7 @@ button { font: inherit; color: inherit; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-auto-flow: column;
-  grid-template-rows: repeat(38, auto);
+  grid-template-rows: repeat(var(--rows, 38), auto);
   column-gap: 24px;
 }
 .lib-heads { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
@@ -338,3 +343,18 @@ button { font: inherit; color: inherit; }
 .home-btn:hover { background: linear-gradient(#5a5b60, #38393d); border-color: #8fbde6; }
 .home-btn:focus-visible { outline: 2px solid #8fbde6; outline-offset: 2px; }
 .home-btn:active { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); }
+
+/* First start: which Switchblade? */
+.model-pick {
+  max-width: 560px; padding: 22px 26px; border: 1px solid #333; border-radius: 4px;
+  background: linear-gradient(180deg, #1d1d1f, #121213); color: #d6d6d6;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.45;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+.model-pick::backdrop { background: rgba(0, 0, 0, 0.65); }
+.model-pick p { margin: 10px 0; white-space: normal; }
+.model-pick .silk { font-size: 12px; }
+.model-choices { display: flex; gap: 12px; margin: 16px 0; }
+.model-btn { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; height: auto; }
+.model-btn b { font-size: 20px; letter-spacing: 0.06em; color: var(--gold, #d8c25e); }
+.model-btn span { font-size: 11px; font-weight: 400; color: #aaa; }

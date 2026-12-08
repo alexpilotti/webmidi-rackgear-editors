@@ -8,11 +8,16 @@ draws a front panel modelled on the unit, with a patch matrix under it.
   requests and replies) is written in AssemblyScript (`assembly/index.ts`) and
   compiled to `public/sbcodec.wasm`. The UI is plain TypeScript, built with
   Vite.
-- **Models**: the **Switchblade 8 and 8B** (75 presets, 8 inputs × 8 outputs).
-  FIND UNIT also recognises the GL, 8F and ET by their poll reply, but their
-  memory maps are not decoded yet, so the editor refuses to read them.
-- **Lists all presets**: 1–75, with name, number of patches, autosweep,
-  relays and program changes.
+- **Models**: the **Switchblade 8 and 8B** (75 presets, 8 inputs × 8
+  outputs, 2 relays) and the **Switchblade GL** (125 presets, 16 × 16, 4
+  relays). FIND UNIT also recognises the 8F and ET by their poll reply, but
+  their memory maps are not decoded yet, so the editor refuses to read them.
+  The panel, matrix, list and menus follow the model of the memory the editor
+  holds: the one picked on the first start (the editor asks: 8B or GL, the
+  models read on real units), then the unit
+  read last or the file loaded last.
+- **Lists all presets**: 1–75 (8B) or 1–125 (GL), with name, number of
+  patches, autosweep, relays and program changes.
 - **Edits them**: the patch matrix (start and end gain, ▲/▼ controller), the
   name, the MIDI OUT program changes, the control outputs (relays) and the
   autosweep. The setup's input and output names, output MIDI channels,
@@ -42,8 +47,11 @@ Web MIDI with SysEx needs Chrome, Firefox, Edge or Opera, served from `localhost
 3. Press **CONNECT** and pick the ports. Reloading the page later reconnects
    to the saved ports by itself.
 4. **FIND UNIT** polls MIDI channels 1–16, sets **CH** to the channel that
-   answers and asks the firmware revision (shown under MIDI).
-5. **READ ALL** reads the setup and the 75 presets (about 10 s on firmware
+   answers and asks the firmware revision (shown under MIDI). If the unit is
+   another model than the memory the editor holds (an 8B after loading a GL
+   file, say), the editor switches to a blank memory of the unit's model. It
+   asks first when the memory it holds isn't blank.
+5. **READ ALL** reads the setup and every preset (75 on the 8B, 125 on the GL; about 10 s on firmware
    with block reads). **READ PRESET** reads the selected one.
 6. Edit. A `*` marks presets that differ from the unit; `SETUP *` marks a
    changed setup.
@@ -95,7 +103,8 @@ Menus:
 The **matrix** shows every crosspoint of the selected preset. Click one to
 edit it on the LCD (cursor on the start gain), then change the gain with
 DOWN / UP/DOIT or ↓ / ↑. The mouse wheel doesn't change gains, so scrolling
-the page can't change them by mistake. A range shows as `start→end` with its controller. A preset holds at
+the page can't change them by mistake. A range shows as `start→end` with its controller
+(on the GL's 16 columns without "dB"). A preset holds at
 most 32 patches. Slots the grid cannot show (a second slot for the same
 crosspoint, or a jack the model does not have) are listed under it and kept
 as they are.
@@ -122,7 +131,7 @@ See [`docs/SYSEX_FORMAT.md`](docs/SYSEX_FORMAT.md). In short:
 `F0 00 01 18 id body F7` with `id = 0x20 | channel`. The unit's memory is
 read with `10` (64-byte blocks) or `09` (one byte) and written with `11` or
 `0A`. Data travels as nibbles. Presets are 99 bytes at `0x8000 + 99·k`, and
-the setup is 741 bytes at `0x9D0F`. Sound Sculpture documents only the remote
+the setup is 741 bytes at `0x9D0F` (8B) or 816 bytes at `0xBBA0` (GL). Sound Sculpture documents only the remote
 commands. The rest was recovered from their BladeEdit 4.04 editor by static
 analysis.
 
@@ -141,7 +150,8 @@ memory image named by model and address range. If the unit doesn't answer, the
 a byte at a time. The step-by-step tools are under Advanced. It is published at
 <https://alexpilotti.github.io/webmidi-rackgear-editors/soundsculpture_switchblade/tools/sysex-test.html>. It is meant for collecting
 reads from the models the editor doesn't support yet. `docs/samples/` holds
-what it read from a real 8B, and the polls of a GL and an 8F.
+what it read from the user's 8B. A GL and an 8F were also read with it; those
+reads belong to their owner and are not in the repository.
 
 ## Assumptions to verify on hardware
 
@@ -171,6 +181,21 @@ against a simulated unit only.
   found on a real 8B, and writing them works there; their menu is drawn as a
   photo of it shows.
 - **Switchblade 8**: assumed to share the 8B's map. Only an 8B has been read.
+- **Switchblade GL**: one GL (revision 38, 125 presets) was read with the test
+  page, and its setup names, controllers and presets of patches decoded
+  with this map (the read is not in the repository; the tests use a made-up
+  GL memory). Nothing has been written to a GL yet. Assumed:
+  - **125 presets.** The GL manual mentions GLs with 75; on those the editor
+    would still list 125, and presets 76–125 would show whatever those bytes
+    hold.
+  - **Relay types (S / P) not found** in the GL's setup, so the editor has no
+    RELAY TYPES menu for it: set them on the unit. The relay states use preset
+    byte `0x40`, bits 0–3, as on the 8B.
+  - **Setup offsets:** names from `0x70` (inputs) and `0xF0` (outputs),
+    channels from `0x170`, controllers at `0x185` / `0x186`, remote-adjust
+    flags at `0x187`–`0x188`. The rest (`0x00`–`0x6F` and from `0x189`) is
+    kept as read.
+  - **The GL's older firmware** (poll reply `01`) is still refused.
 - **Panel**: drawn from a photo of an 8B. The PROGRAMMING SELECT and RELAY
   TYPES screens follow photos of the unit; the other menus' wording is a guess.
 - **PROG and CONTINUOUS LEDs**: the manual doesn't describe them. The editor
