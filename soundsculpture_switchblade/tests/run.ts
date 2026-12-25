@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { CMD, codecFromInstance, fileModel, isCommand, REPLY, splitSysex, unitId } from '../src/codec.ts';
 import { chunks, gainText, Memory, modelByCode, Preset, presetReads, runs, SB8B, SBGL } from '../src/model.ts';
+import { bezierAt, cableCurve, DeviceSet, PANEL_W, panelHeight, placeLabels, portPos } from '../src/devices.ts';
 
 let failures = 0;
 const test = (name: string, fn: () => void) => {
@@ -311,6 +312,53 @@ test('GL: edits use the GL offsets and keep the undecoded setup bytes', () => {
 test('gain table', () => {
   eq([0, 1, 2, 3, 11, 14, 15].map((c) => gainText(c)), ['OFF', '-48dB', '-42dB', '-36dB', '-12dB', '-3dB', '0dB']);
   eq(gainText(15, 6), '+6dB', '16 / SS read 6 dB higher');
+});
+
+test('devices: jacks belong to one device at most (DEVICES view)', () => {
+  const set = new DeviceSet();
+  const echo = set.add('echo', [1, 7], [7]);
+  const amp = set.add('amp', [], [0, 1]);
+  eq([echo.id, amp.id, set.ownerOfIn(7)?.name, set.ownerOfOut(1)?.name, set.ownerOfIn(0)], ['d1', 'd2', 'echo', 'amp', undefined]);
+  set.setFromUnit(echo, 1, true);
+  eq([echo.fromUnit, amp.fromUnit], [[1, 7], [0]], 'ticking a jack moves it');
+  set.setToUnit(echo, 7, false);
+  eq(echo.toUnit, [1]);
+  const back = DeviceSet.parse(JSON.parse(JSON.stringify(set)));
+  eq(back.devices, set.devices, 'stored and read back');
+  eq(back.add('x').id, 'd3', 'new ids go on');
+  set.remove('d1');
+  eq(set.devices.map((d) => d.name), ['amp']);
+  eq(DeviceSet.parse({ devices: [{ id: 'd1', name: 'n', toUnit: [0, 99, -1, 'x'] }] }).devices[0].toUnit, [0], 'bad jacks are dropped');
+});
+
+test('devices: what the panel draws', () => {
+  const set = new DeviceSet();
+  set.add('echo', [1, 9], [7]);
+  const name = (out: boolean, j: number) => `${out ? 'OUT' : 'IN'} ${j + 1}`;
+  const used = { ins: new Set([0, 1]), outs: new Set([7, 3]) };
+  const p = set.placed(8, 8, used, name);
+  eq(p.map((d) => [d.id, d.loose, d.toUnit, d.fromUnit]), [['d1', false, [1], [7]], ['in-0', true, [0], []], ['out-3', true, [], [3]]],
+    'jacks the model lacks are left out; loose jacks only when used');
+  set.allJacks = true;
+  eq(set.placed(8, 8, used, name).length, 1 + 7 + 7, 'ALL JACKS: every jack no device owns');
+  const H = panelHeight(8);
+  for (const d of set.placed(8, 8, used, name)) {
+    if (d.x < 0 || d.y < 0 || d.x + d.w > PANEL_W || d.y + d.h > H) throw new Error(`${d.id} off the panel`);
+  }
+  set.pos.d1 = { x: -500, y: 9999 };
+  const e = set.placed(8, 8, used, name)[0];
+  eq([e.x >= 0, e.y + e.h <= H], [true, true], 'a stored place is kept on the panel');
+  eq([portPos(e, false, 0).x, portPos(e, true, 0).x], [e.x, e.x + e.w], 'inputs on the left, outputs on the right');
+});
+
+test('devices: cables and labels', () => {
+  const c = cableCurve({ x: 100, y: 50 }, { x: 600, y: 200 });
+  eq([bezierAt(c, 0), bezierAt(c, 1)], [{ x: 100, y: 50 }, { x: 600, y: 200 }], 'a cable runs port to port');
+  const x1 = cableCurve({ x: 100, y: 50 }, { x: 600, y: 200 }), x2 = cableCurve({ x: 100, y: 200 }, { x: 600, y: 50 });
+  const box = { w: 60, h: 16 };
+  const [p1, p2] = placeLabels([x1, x2], [box, box]);
+  eq(p1, bezierAt(x1, 0.5), 'the first label keeps the middle');
+  eq(Math.abs(p1.x - p2.x) * 2 >= 2 * box.w + 4 || Math.abs(p1.y - p2.y) * 2 >= 2 * box.h + 2, true, 'labels do not overlap');
 });
 
 if (failures) {

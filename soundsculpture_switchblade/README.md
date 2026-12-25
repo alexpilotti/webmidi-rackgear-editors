@@ -2,7 +2,8 @@
 
 A browser editor and librarian for the **Sound Sculpture Switchblade**
 MIDI-programmable audio matrix. It talks to the unit over Web MIDI SysEx and
-draws a front panel modelled on the unit, with a patch matrix under it.
+draws a front panel modelled on the unit, with a patch matrix under it
+(a grid, or the devices wired to the unit, as in BladeEdit).
 
 - **TypeScript + WebAssembly**: the SysEx codec (framing, nibble packing,
   requests and replies) is written in AssemblyScript (`assembly/index.ts`) and
@@ -115,6 +116,38 @@ the page can't change them by mistake. A range shows as `start→end` with its c
 most 32 patches. Slots the grid cannot show (a second slot for the same
 crosspoint, or a jack the model does not have) are listed under it and kept
 as they are.
+
+**GRID / DEVICES** over the matrix switches between the grid and a panel
+of devices, after BladeEdit's. Both show and edit the same preset. DEVICES
+is the default, and the editor remembers the last view picked.
+
+- **Devices** are the gear wired to the Switchblade: a guitar, an echo, an
+  amp. **DEVICES…** (or a double-click on a device) opens the device editor,
+  after BladeEdit's Hardware Assignments. NEW DEVICE, a name, and ticks for
+  the Switchblade inputs the device feeds (its outputs) and the outputs that
+  feed it (its inputs). A jack belongs to one device at most. The same
+  window names the jacks and sets FINAL OUT (REMADJ) and the MIDI channel
+  of each output: those are the unit's setup and go to it with WRITE.
+- On the panel a device is a box with its inputs on the left and its outputs
+  on the right. Drag a box to move it. Jacks no device owns show as dashed
+  one-jack boxes, named after the jack, when the preset uses them; **ALL
+  JACKS** shows all of them. Double-click one to make it a device.
+- Wire a device output to a device input to patch them at 0 dB: drag from
+  one port to the other, or click one and then the other. The gain is
+  written on the cable (`start→end ▲/▼` for a range, green). Click a
+  cable to select it: the LCD shows it in the patch menu, and DOWN /
+  UP/DOIT (↓ / ↑) work as in the grid. A selected crosspoint with no cable
+  shows as a dashed line.
+- The strip under the panel has START and END faders (OFF … 0 dB, in the
+  unit's steps), ▼ / ▲ for the controller, and REMOVE, which takes the
+  cable out and returns the LCD to PLAY. END follows START until it is moved
+  apart, as on the unit.
+- Hovering a port lights its cables, and hovering ▼ / ▲ in the legend lights
+  the cables each controller sweeps.
+- Devices and where they sit are **editor only**: kept in this browser
+  (`sb-devices`, one set per model), never sent to the unit or saved in
+  `.syx` files. BladeEdit was studied, never run: this view follows its
+  screenshots, not its code.
 
 Click an **IN** row header or an **OUT** column header to type that jack's
 name (8 characters) in place. The LCD follows on the I/O DEF menu while you

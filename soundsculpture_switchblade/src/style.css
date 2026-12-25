@@ -168,6 +168,7 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 0 0 10px #000;
   font-family: Menlo, Consolas, monospace;
 }
+.mx-grid[hidden] { display: none; }
 .mx-grid.busy { opacity: 0.5; pointer-events: none; }
 .mx-corner { color: var(--silk-dim); font-size: 10px; display: grid; place-items: center; }
 .mx-head { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 3px 4px; font-size: 10px; color: var(--lcd-bg); }
@@ -226,6 +227,103 @@ button { font: inherit; color: inherit; }
 .ctl-help { margin-left: auto; color: var(--silk-dim); font-family: Helvetica, Arial, sans-serif; font-size: 10px; }
 .mx-extra { font-family: Menlo, Consolas, monospace; font-size: 11px; color: var(--led-amber); }
 .mx-extra:empty { display: none; }
+
+/* GRID / DEVICES: two views of the same preset. */
+.view-sw { margin-left: auto; align-self: center; display: flex; gap: 4px; }
+.view-btn { padding: 0 12px; }
+.view-btn.on, .dv-all.on { color: var(--lcd-bg); box-shadow: 0 1px 0 #0a0a0a, inset 0 0 0 1px var(--lcd-bg-2); }
+
+/* ------------------------------------------------------------------ DEVICES view
+   After BladeEdit's: device boxes with their inputs on the left and outputs on
+   the right, wired with cables that carry their gain. */
+
+.dv { display: flex; flex-direction: column; gap: 6px; }
+.dv[hidden] { display: none; }
+.dv.busy { opacity: 0.5; pointer-events: none; }
+.dv-bar { display: flex; align-items: center; gap: 8px; }
+.dv-bar .lib-btn { padding: 0 12px; height: 24px; }
+.dv-help { margin-right: auto; font-size: 10px; color: var(--silk-dim); }
+.dv-field {
+  width: 1376px; align-self: center;
+  background: #0b0b0b; border: 2px solid #050505; box-shadow: inset 0 0 10px #000;
+}
+.dv-svg { display: block; user-select: none; touch-action: none; font-family: Menlo, Consolas, monospace; }
+.dv-dev { cursor: grab; }
+.dv-dev:active { cursor: grabbing; }
+.dv-name { fill: #d6dfb5; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; }
+.dv-box { stroke: #2b2e66; stroke-width: 1; }
+.dv-dev .dv-box { fill: #7d82d6; }
+.dv-shine { fill: rgba(255, 255, 255, 0.35); pointer-events: none; }
+.dv-dev.loose .dv-box { fill: #3a3c52; stroke: #5b5e80; stroke-dasharray: 4 3; }
+.dv-dev.loose .dv-shine { fill: rgba(255, 255, 255, 0.08); }
+.dv-dev.loose .dv-name { fill: #9a9fb8; font-style: italic; }
+.dv-port { cursor: crosshair; }
+.dv-port .ring { fill: #f4f4ef; stroke: #111; stroke-width: 1.5; }
+.dv-port:hover .ring, .dv-port.sel .ring { fill: var(--lcd-bg); }
+.dv-port.armed .ring { fill: var(--led-amber); }
+.dv-tag { fill: #f4f4ef; font-size: 9px; pointer-events: none; }
+.dv-cable { cursor: pointer; }
+.dv-cable .hit { fill: none; stroke: transparent; stroke-width: 14; }
+.dv-cable .cord { fill: none; stroke: #c9ccd8; stroke-width: 2.5; stroke-linecap: round; }
+.dv-cable.from-off .cord { stroke-dasharray: 2 5; }
+.dv-cable.up .cord, .dv-cable.dn .cord { stroke: #8fbf3a; }
+.dv-cable:hover .cord, .dv-cable.hl .cord { stroke-width: 4; }
+.dv-cable.sel .cord { stroke: var(--lcd-bg); stroke-width: 4; filter: drop-shadow(0 0 3px var(--lcd-bg)); }
+.dv.hl-port .dv-cable:not(.hl):not(.sel), .dv.hl-port .dv-label:not(.hl):not(.sel) { opacity: 0.25; }
+.dv.hl-up .dv-cable:not(.up), .dv.hl-dn .dv-cable:not(.dn),
+.dv.hl-up .dv-label:not(.up), .dv.hl-dn .dv-label:not(.dn) { opacity: 0.2; }
+.dv-label { cursor: pointer; font-size: 11px; }
+.dv-label rect { fill: #141513; stroke: #5c6070; }
+.dv-label text { fill: #d8ef7a; }
+.dv-label.up rect, .dv-label.dn rect { stroke: #8fbf3a; }
+.dv-label.sel rect { fill: var(--lcd-bg); stroke: var(--lcd-bg); }
+.dv-label.sel text { fill: var(--lcd-ink); font-weight: 700; }
+.dv-ghost { fill: none; stroke: var(--lcd-bg); stroke-width: 2; stroke-dasharray: 6 6; opacity: 0.7; pointer-events: none; }
+.dv-temp { fill: none; stroke: var(--led-amber); stroke-width: 2.5; opacity: 0.9; pointer-events: none; }
+.dv-hint { font-size: 10px; color: var(--silk-dim); padding: 2px 4px; min-height: 30px; display: flex; align-items: center; }
+.dv-hint[hidden], .dv-strip[hidden] { display: none; }
+.dv-strip { display: flex; align-items: center; gap: 22px; min-height: 30px; padding: 0 4px; font-family: Menlo, Consolas, monospace; font-size: 11px; color: #d6dfb5; }
+.dv-title { min-width: 320px; padding-left: 10px; border-left: 4px solid var(--lcd-bg); white-space: pre; }
+.dv-ctl { display: flex; align-items: center; gap: 8px; }
+.dv-fader { width: 190px; accent-color: var(--lcd-bg); }
+.dv-val { width: 7ch; color: #d8ef7a; }
+.dv-btn { height: 24px; padding: 0 10px; font-size: 11px; }
+.dv-btn.on { color: #8fbf3a; box-shadow: 0 1px 0 #0a0a0a, inset 0 0 0 1px #8fbf3a; }
+.dv-strip > .dv-btn { margin-left: auto; font-size: 9px; }
+
+/* The device editor (BladeEdit's Hardware Assignments). */
+.dv-dialog {
+  width: 880px; max-width: 95vw; padding: 18px 22px; border: 1px solid #333; border-radius: 4px;
+  background: linear-gradient(180deg, #1d1d1f, #121213); color: #d6d6d6;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 13px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+.dv-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.dv-dlg-body { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.dv-dlg-top { display: flex; align-items: center; gap: 8px; }
+.dv-dlg-btn { height: 26px; padding: 0 12px; }
+.dv-dlg-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.dv-dlg-nav .silk { min-width: 120px; text-align: center; font-size: 11px; }
+.dv-dlg-field { display: flex; align-items: center; gap: 10px; }
+.dv-dlg-name, .dv-dlg-jack, .dv-dlg-ch {
+  font-family: Menlo, Consolas, monospace; font-size: 12px; color: var(--lcd-ink); background: var(--lcd-bg);
+  border: none; padding: 2px 4px;
+}
+.dv-dlg-name { width: 20ch; }
+.dv-dlg-jack { width: 10ch; }
+.dv-dlg-cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 24px; }
+.dv-dlg-col { display: flex; flex-direction: column; gap: 3px; background: #0b0b0b; border: 2px solid #050505; padding: 8px 10px; }
+.dv-dlg-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.dv-dlg-head .silk { font-size: 10px; }
+.dv-dlg-row { display: flex; align-items: center; gap: 8px; font-family: Menlo, Consolas, monospace; font-size: 11px; min-height: 22px; }
+.dv-dlg-row b { width: 6ch; color: var(--lcd-bg); }
+.dv-dlg-row input[type='checkbox'] { accent-color: var(--lcd-bg); margin: 0; }
+.dv-dlg-jackcell { display: inline-flex; align-items: center; gap: 2px; }
+.dv-dlg-jackcell .unsent { font-style: normal; font-weight: 700; color: var(--led-amber); width: 1ch; }
+.dv-dlg-owner { color: var(--silk-dim); font-size: 10px; }
+.dv-dlg-note { margin: 0; font-size: 11px; color: #9a9a96; line-height: 1.4; white-space: normal; }
+.dv-dlg-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+.dv-dlg-close { min-width: 90px; }
 
 /* ------------------------------------------------------------------ MIDI unit */
 

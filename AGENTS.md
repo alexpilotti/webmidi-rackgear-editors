@@ -69,7 +69,7 @@ Rules for all apps:
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values, nor in the
   MP-1 and JMP-1 editors, where labels are typed in the list; the Switchblade
-  editor has a patch matrix in its place), a MIDI unit
+  editor has a patch matrix in its place, shown as a grid or as devices), a MIDI unit
   and lists.
   It is laid out at a fixed 1520px width and scaled with
   CSS `zoom`. Text uses the Helvetica font stack. Hardware LEDs keep their real
@@ -306,6 +306,9 @@ refused until their maps are decoded.
 | `src/model.ts` | `ModelSpec` per poll code (with its `SetupLayout`: 8B or GL offsets), `Memory` (presets + setup image), `Preset` (99 bytes, 32 patch slots), `Setup` (741 bytes on the 8B, 816 on the GL), gain table |
 | `src/midi.ts` | `SbMidi`: raw SysEx listener, request / reply via `waitForSysex` |
 | `src/ui/components.ts` | `CharLcd` (2 × 20), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
+| `src/devices.ts` | `DeviceSet` (editor-only devices owning jacks, their places) and the DEVICES view's geometry; no DOM (tested) |
+| `src/ui/devicepanel.ts` | `DevicePanel`: the DEVICES view (device boxes, SVG cables, gain strip); holds no preset data |
+| `src/ui/devicedialog.ts` | The device editor (BladeEdit's Hardware Assignments): devices, their jacks, jack names, FINAL OUT, MIDI channels |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual: setup, menus, Preset Manager, remote commands; has text, so `pdftotext` works. Printed page numbers are cited (PDF page = printed + 1) |
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (16 × 16, 4 relays, 75 or 125 presets); has text |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (8 × 8, at most 16 connections, 2 relays); has text. It names a "Switchblade System Exclusive Command Set" document, not found yet |
@@ -333,6 +336,17 @@ refused until their maps are decoded.
   also accepts the test page's replies file (echoed `10` + `P`). LOAD picks
   the model from the file (`fileModel()` in `src/codec.ts`): its poll reply,
   else GL when it has addresses from the GL setup (`0xBBA0`), else 8B.
+- **Matrix views.** GRID and DEVICES (after BladeEdit's screenshots:
+  devices owning jacks, wired on a panel; BladeEdit was never run) are two
+  views of the same preset. `DevicePanel` keeps no preset data: it gets the
+  patches and the placed devices on every render and edits only through the
+  App (`editPatch`, `connectPatch`, `setPatchGains`, `removePatch`), so the
+  views, the LCD and the list always agree. A change to how patches are
+  edited goes to both views. Devices and their places are editor only
+  (`sb-devices`, keyed by poll code); a jack belongs to one device at most,
+  and jacks no device owns show as one-jack boxes when used (or with ALL
+  JACKS), so every patch is visible. DEVICES is the default; the chosen view
+  is `view` in `sb-editor`.
 - **Two models in the app:** `unit` is the model that answered the poll;
   `spec` is the model of the memory held (`bank.spec`), which the panel,
   matrix (8 × 8 or 16 × 16), list (75 or 125) and menus follow. WRITE refuses

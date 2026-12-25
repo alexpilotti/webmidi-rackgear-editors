@@ -9,6 +9,9 @@ import {
 } from './model.ts';
 import { rememberSyxName, saveSyx } from './savefile.ts';
 import { CharLcd, h, led, PanelKey } from './ui/components.ts';
+import { DeviceSet, type Placed } from './devices.ts';
+import { openDeviceDialog } from './ui/devicedialog.ts';
+import { DevicePanel, type PanelCable } from './ui/devicepanel.ts';
 
 /**
  * LCD menus, in the order the MODE switch steps through them (manual pp.4-17).
@@ -98,6 +101,14 @@ export class App {
   private ctlLegend!: HTMLElement;
   private ctlParts: { up: boolean; cc: HTMLInputElement; count: HTMLElement; note: HTMLElement }[] = [];
   private matrixExtra!: HTMLElement;
+  /** The matrix as the grid of crosspoints or as devices wired on a panel; both edit the same preset. */
+  view: 'grid' | 'devices' = 'devices';
+  private panel!: DevicePanel;
+  private viewBtns = {} as Record<'grid' | 'devices', HTMLButtonElement>;
+  private ctlHelp!: HTMLElement;
+  /** The devices of the DEVICES view, for the memory's model (editor only, `sb-devices`). */
+  devices = new DeviceSet();
+  private devicesFor: number | null = null;
   private cells: HTMLElement[][] = [];
   private inHeads: HTMLElement[] = [];
   /** Jack whose name is being typed in a matrix header, if any. */
@@ -404,6 +415,83 @@ export class App {
     this.patchIn = input;
     this.patchOut = output;
     this.go('patch', field);
+  }
+
+  /** A cable wired in the DEVICES view: a new connection at 0 dB (the first gain after OFF on the unit), then edit it. */
+  connectPatch(input: number, output: number): void {
+    if (this.menu === 'wait') return;
+    if (this.preset.find(input, output) < 0 && !this.preset.setPatch(input, output, 15, 15, false)) {
+      this.status('All 32 patch slots of this preset are in use: remove a patch first.');
+    }
+    this.editPatch(input, output);
+  }
+
+  /** Gains and controller set from the strip's faders (both gains OFF removes the patch). */
+  setPatchGains(input: number, output: number, start: number, end: number, up: boolean, field: number): void {
+    if (this.menu === 'wait') return;
+    if (!this.preset.setPatch(input, output, start, end, up)) this.status('All 32 patch slots of this preset are in use: remove a patch first.');
+    this.editPatch(input, output, field);
+  }
+
+  /** REMOVE: both gains OFF, then back to PLAY, so nothing stays selected. */
+  removePatch(input: number, output: number): void {
+    if (this.menu === 'wait') return;
+    this.preset.setPatch(input, output, 0, 0, false);
+    this.go('play');
+  }
+
+  /** Show the matrix as the grid or as devices. */
+  setView(v: 'grid' | 'devices'): void {
+    this.view = v;
+    // Only the view changes: the saved ports stay as they are, even before MIDI is connected.
+    try {
+      localStorage.setItem('sb-editor', JSON.stringify({ ...this.settings(), view: v }));
+    } catch { /* storage unavailable */ }
+    this.render();
+  }
+
+  /** The devices kept for each model (by poll code), so an 8B's and a GL's don't mix. */
+  private loadDevices(): void {
+    const code = this.spec.code;
+    if (this.devicesFor === code) return;
+    this.devicesFor = code;
+    try {
+      const all = JSON.parse(localStorage.getItem('sb-devices') ?? '{}');
+      this.devices = DeviceSet.parse(all?.[code]);
+    } catch {
+      this.devices = new DeviceSet();
+    }
+  }
+
+  private saveDevices(): void {
+    try {
+      const all = JSON.parse(localStorage.getItem('sb-devices') ?? '{}') ?? {};
+      all[this.spec.code] = this.devices.toJSON();
+      localStorage.setItem('sb-devices', JSON.stringify(all));
+    } catch { /* storage unavailable */ }
+  }
+
+  /** The device editor, on a device; a loose jack opens it on a new device that owns that jack. */
+  editDevices(d: Placed | null = null): void {
+    if (this.menu === 'wait') return;
+    this.loadDevices();
+    const host = {
+      ins: this.spec.ins, outs: this.spec.outs, set: this.devices, setup: this.bank.setup,
+      unsent: (out: boolean, j: number) => this.nameUnsent(out, j),
+      devicesChanged: () => { this.saveDevices(); this.render(); },
+      setupChanged: () => this.render(),
+    };
+    if (d?.loose) {
+      const out = d.fromUnit.length > 0, j = out ? d.fromUnit[0] : d.toUnit[0];
+      const name = (out ? this.bank.setup.outName(j) : this.bank.setup.inName(j)).trim() || `${out ? 'OUT' : 'IN'} ${j + 1}`;
+      // The new device keeps the loose jack's place.
+      const pos = { x: d.x, y: d.y };
+      openDeviceDialog(this.root, host, null, { name, toUnit: d.toUnit, fromUnit: d.fromUnit });
+      const made = this.devices.devices[this.devices.devices.length - 1];
+      this.devices.pos[made.id] = pos;
+      this.saveDevices();
+      this.render();
+    } else openDeviceDialog(this.root, host, d?.id ?? null);
   }
 
   /**
@@ -928,7 +1016,7 @@ export class App {
   // =========================================================================
   // Persistence (browser storage only)
 
-  private settings(): { channel?: number; input?: string; output?: string } {
+  private settings(): { channel?: number; input?: string; output?: string; view?: 'grid' | 'devices' } {
     try {
       return JSON.parse(localStorage.getItem('sb-editor') ?? '{}');
     } catch {
@@ -942,6 +1030,7 @@ export class App {
         channel: this.channel,
         input: this.inSel.selectedOptions[0]?.text,
         output: this.outSel.selectedOptions[0]?.text,
+        view: this.view,
       }));
     } catch { /* storage unavailable */ }
   }
@@ -960,6 +1049,8 @@ export class App {
   /** Settings and memory saved in this browser; false when there is no memory (first start). */
   private restore(): boolean {
     const ch = Number(this.settings().channel ?? 0);
+    // DEVICES unless GRID was the last view picked.
+    this.view = this.settings().view === 'grid' ? 'grid' : 'devices';
     this.channel = Number.isInteger(ch) && ch >= 0 && ch < 16 ? ch : 0;
     try {
       const m = JSON.parse(localStorage.getItem('sb-memory') ?? 'null');
@@ -1087,15 +1178,35 @@ export class App {
       const count = h('span', { class: 'ctl-count' }), note = h('span', { class: 'ctl-note' });
       const item = h('div', { class: `ctl-item ${up ? 'up' : 'dn'}` },
         h('b', { class: 'ctl-badge', text: up ? '▲' : '▼' }), h('span', { text: 'CC' }), cc, count, note);
-      item.addEventListener('mouseenter', () => this.matrixEl.classList.add(up ? 'hl-up' : 'hl-dn'));
-      item.addEventListener('mouseleave', () => this.matrixEl.classList.remove('hl-up', 'hl-dn'));
+      item.addEventListener('mouseenter', () => { this.matrixEl.classList.add(up ? 'hl-up' : 'hl-dn'); this.panel.highlight(up ? 'hl-up' : 'hl-dn'); });
+      item.addEventListener('mouseleave', () => { this.matrixEl.classList.remove('hl-up', 'hl-dn'); this.panel.highlight(null); });
       this.ctlLegend.append(item);
       return { up, cc, count, note };
     });
-    this.ctlLegend.append(h('span', { class: 'ctl-help', text: 'Click a gain to change it with DOWN / UP/DOIT (↓ / ↑); double-click ▼ ▲ to switch the controller, or to give a fixed gain a range' }));
+    this.ctlHelp = h('span', { class: 'ctl-help' });
+    this.ctlLegend.append(this.ctlHelp);
+    this.panel = new DevicePanel({
+      select: (i, o, f) => this.editPatch(i, o, f),
+      connect: (i, o) => this.connectPatch(i, o),
+      set: (i, o, start, end, up, f) => this.setPatchGains(i, o, start, end, up, f),
+      remove: (i, o) => this.removePatch(i, o),
+      moved: (id, x, y) => { this.devices.pos[id] = { x, y }; this.saveDevices(); this.render(); },
+      edit: (d) => this.editDevices(d),
+      devices: () => this.editDevices(),
+      allJacks: (on) => { this.devices.allJacks = on; this.saveDevices(); this.render(); },
+    });
+    const viewBtn = (v: 'grid' | 'devices', text: string, title: string) => {
+      const b = h('button', { class: 'rack-btn lib-btn view-btn', text, title });
+      b.addEventListener('click', () => this.setView(v));
+      this.viewBtns[v] = b;
+      return b;
+    };
     return h('section', { class: 'unit matrix' }, this.ear(), h('div', { class: 'face' },
-      h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle),
-      this.ctlLegend, grid, this.matrixExtra), this.ear());
+      h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle,
+        h('div', { class: 'view-sw', role: 'group', 'aria-label': 'Matrix view' },
+          viewBtn('grid', 'GRID', 'The matrix as a grid of crosspoints: inputs down, outputs across'),
+          viewBtn('devices', 'DEVICES', 'The matrix as the devices wired to the Switchblade, with a cable for each patch'))),
+      this.ctlLegend, grid, this.panel.el, this.matrixExtra), this.ear());
   }
 
   /** (Re)build the grid for the memory's model: 8 × 8 or 16 × 16. */
@@ -1432,6 +1543,41 @@ export class App {
       ? `Slots not shown in the grid (kept as they are): ${extra.map((x) => `${x.slot + 1}: IN ${x.input + 1} → OUT ${x.output + 1} ${gainText(x.start, off)}${x.start !== x.end ? `→${gainText(x.end, off)}` : ''}`).join(' · ')}`
       : '';
     this.matrixEl.classList.toggle('busy', this.menu === 'wait');
+    this.renderPanel();
+  }
+
+  /** The DEVICES view: the same preset as the grid, one cable per crosspoint the grid shows. */
+  private renderPanel(): void {
+    const dev = this.view === 'devices';
+    this.matrixEl.hidden = dev;
+    this.panel.el.hidden = !dev;
+    for (const v of ['grid', 'devices'] as const) {
+      this.viewBtns[v].classList.toggle('on', this.view === v);
+      this.viewBtns[v].setAttribute('aria-pressed', String(this.view === v));
+    }
+    this.ctlHelp.textContent = dev
+      ? 'Hover ▼ ▲ to light the cables each controller sweeps'
+      : 'Click a gain to change it with DOWN / UP/DOIT (↓ / ↑); double-click ▼ ▲ to switch the controller, or to give a fixed gain a range';
+    if (!dev) return;
+    this.loadDevices();
+    const p = this.preset, s = this.bank.setup, off = this.spec.gainOffsetDb, ins = this.spec.ins, outs = this.spec.outs;
+    const cables: PanelCable[] = p.patches().filter((x) => x.input < ins && x.output < outs && p.find(x.input, x.output) === x.slot);
+    const used = { ins: new Set(cables.map((c) => c.input)), outs: new Set(cables.map((c) => c.output)) };
+    // The crosspoint on the LCD shows too, so it can be wired.
+    if (this.menu === 'patch') { used.ins.add(this.patchIn); used.outs.add(this.patchOut); }
+    const jackLabel = (out: boolean, j: number) => {
+      const n = (out ? s.outName(j) : s.inName(j)).trim();
+      return `${out ? 'OUT' : 'IN'} ${j + 1}${n ? ` ${n}` : ''}`;
+    };
+    this.panel.render({
+      ins, outs, cables,
+      devices: this.devices.placed(ins, outs, used, (out, j) => (out ? s.outName(j) : s.inName(j)).trim() || `${out ? 'OUT' : 'IN'} ${j + 1}`),
+      sel: this.menu === 'patch' ? { input: this.patchIn, output: this.patchOut } : null,
+      jackLabel,
+      gain: (c) => gainText(c, off),
+      allJacks: this.devices.allJacks,
+      busy: this.menu === 'wait',
+    });
   }
 
   private cellRange(i: number, o: number): boolean {
