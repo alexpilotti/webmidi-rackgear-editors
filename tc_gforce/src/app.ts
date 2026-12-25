@@ -1139,7 +1139,11 @@ export class App {
     this.settingsDialog = this.buildSettingsDialog();
     document.body.append(this.tempoDialog, this.settingsDialog);
     this.root.append(scaler);
-    const fit = () => scaler.style.setProperty('zoom', String(Math.min(1.25, this.root.clientWidth / 1520)));
+    const fit = () => {
+      const cs = getComputedStyle(this.root);
+      const w = this.root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      scaler.style.setProperty('zoom', String(Math.min(1.25, w / 1520)));
+    };
     new ResizeObserver(fit).observe(this.root);
     fit();
 

@@ -698,7 +698,8 @@ export class App {
     scaler.append(this.buildA2(), this.buildStrip(), this.buildMidiUnit(), this.buildLibrary());
     this.root.append(scaler);
     const fit = () => {
-      const w = this.root.clientWidth;
+      const cs = getComputedStyle(this.root);
+      const w = this.root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       scaler.style.setProperty('zoom', String(Math.min(1.25, w / 1520)));
     };
     new ResizeObserver(fit).observe(this.root);
