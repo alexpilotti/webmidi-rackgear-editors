@@ -60,7 +60,7 @@ the current patch on the unit.
 
 | Control | Does |
 |---|---|
-| Patch | patch mode; Data selects 00–99 (sends program change) |
+| Patch | patch mode; Data selects 00–99 (sends the program change that the mapping sends to that patch) |
 | Store | 1st press: choose location with Data (display flashes); 2nd press: store |
 | Volume, Gain, Bass, Middle, Treble, Presence, Effect | select parameter; Data changes it (0–20, −6…+6, 0–12) |
 | OD1, OD2, Clean 1, Clean 2 | channel |
@@ -104,7 +104,10 @@ A real dump (`docs/samples/marshall-jmp1.syx`) confirmed these:
 
 Still inferred:
 1. **Mapping tables:** block 9 is taken as incoming program → patch, and block
-   10 as outgoing program.
+   10 as outgoing program. Selecting a patch, SEND DUMP and LIVE rely on it:
+   they send the program that block 9 maps to the patch, and none when no
+   program maps to it (on the sample unit, programs 0 and 1 call up patches
+   26 and 27, and programs 100 and 101 call up patches 00 and 01).
 2. **Factory sounds:** the handbook lists no Effect value, so the factory sounds
    use 0.
 

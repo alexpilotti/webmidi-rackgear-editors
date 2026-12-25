@@ -234,8 +234,25 @@ export class App {
     this.current = next;
     this.loadEdit();
     if (this.mode === 'store' || this.mode === 'map' || this.mode === 'channel') this.mode = 'patch';
-    if (this.midi.hasOutput) this.trySend(() => this.midi.programChange(this.txChannel, next));
+    if (this.midi.hasOutput) this.trySend(() => this.recallCurrent(this.baseline));
     this.render();
+  }
+
+  /**
+   * Call up the current patch on the unit. The JMP-1 maps every incoming
+   * program through its MIDI mapping (block 9), so send the program that maps
+   * to the patch, not the patch number. `unit` is the memory the unit holds:
+   * the editor's after a dump, else the last one sent or received. False when
+   * no program reaches the patch.
+   */
+  private recallCurrent(unit: Bank = this.bank): boolean {
+    const program = unit.programFor(this.current);
+    if (program === null) {
+      this.log(`no program change calls up patch ${pad2(this.current)} in the mapping`);
+      return false;
+    }
+    this.midi.programChange(this.txChannel, program);
+    return true;
   }
 
   private get txChannel(): number {
@@ -363,8 +380,8 @@ export class App {
     if (!confirm('Send the editor memory to the JMP-1? This rewrites all 100 patches and the MIDI mapping (memory lock must be off).')) return;
     this.trySend(() => {
       this.sendDump(false);
-      this.midi.programChange(this.txChannel, this.current);
-      this.status(`Dump sent (${MESSAGE_LEN} bytes). The JMP-1 counts blocks 0–9 while loading.`);
+      const recalled = this.recallCurrent();
+      this.status(`Dump sent (${MESSAGE_LEN} bytes). The JMP-1 counts blocks 0–9 while loading.${recalled ? '' : ` No program change calls up patch ${pad2(this.current)} in the mapping (MAP), so the unit stays on its patch.`}`);
     });
     this.render();
   }
@@ -387,7 +404,7 @@ export class App {
     this.sending = true;
     this.trySend(() => {
       this.sendDump(true);
-      this.midi.programChange(this.txChannel, this.current);
+      this.recallCurrent();
     });
     // 1316 bytes take ~0.42 s at 31250 baud; give the unit time to store.
     setTimeout(() => {

@@ -169,6 +169,20 @@ test('editor-only labels: own SysEx message, round trip, ignored as a JMP-1 dump
   eq([parts.length, codec.isJmp1(parts[0]), decodeLabels(parts[1])?.[99]], [2, true, 'Patch 99']);
 });
 
+test('programFor: the program change that calls up a patch through the mapping', () => {
+  const file = readFileSync(new URL('../docs/samples/marshall-jmp1.syx', import.meta.url));
+  const real = new Bank(codec.decode(new Uint8Array(file)));
+  // The real unit maps programs 0 and 1 to patches 26 and 27.
+  eq([real.mapPatch(0), real.mapPatch(1)], [26, 27]);
+  eq([real.programFor(26), real.programFor(2), real.programFor(99)], [26, 2, 99], "26 maps back to itself too");
+  eq([real.programFor(0), real.programFor(1)], [100, 101], 'programs 100 and 101 reach 00 and 01');
+  const b = new Bank(real.stream.slice());
+  b.setMapPatch(100, 5);
+  eq(b.programFor(0), null, 'no program reaches 00');
+  b.setMapPatch(27, 5);
+  eq(b.programFor(27), 1, 'lowest mapped program when its own maps elsewhere');
+});
+
 if (failures) {
   console.log(`\n${failures} test(s) failed`);
   process.exit(1);

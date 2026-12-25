@@ -185,6 +185,16 @@ export class Bank {
   mapPatch(n: number): number {
     return this.stream[MAP_PATCH_OFFSET + n];
   }
+  /**
+   * The program change that calls up `patch` through the mapping: the program
+   * with the same number when it maps there, else the lowest one that does.
+   * null when no program reaches the patch.
+   */
+  programFor(patch: number): number | null {
+    if (this.mapPatch(patch) === patch) return patch;
+    for (let n = 0; n < 128; n++) if (this.mapPatch(n) === patch) return n;
+    return null;
+  }
   setMapPatch(n: number, patch: number): void {
     this.stream[MAP_PATCH_OFFSET + n] = clamp(patch, 0, PATCH_COUNT - 1);
   }
