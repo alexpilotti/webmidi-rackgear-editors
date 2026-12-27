@@ -122,22 +122,45 @@ of devices, after BladeEdit's. Both show and edit the same preset. DEVICES
 is the default, and the editor remembers the last view picked.
 
 - **Devices** are the gear wired to the Switchblade: a guitar, an echo, an
-  amp. **DEVICES…** (or a double-click on a device) opens the device editor,
+  amp. **CONFIGURE…** (or a double-click on a device) opens the device editor,
   after BladeEdit's Hardware Assignments. NEW DEVICE, a name, and ticks for
   the Switchblade inputs the device feeds (its outputs) and the outputs that
-  feed it (its inputs). A jack belongs to one device at most. The same
-  window names the jacks and sets FINAL OUT (REMADJ) and the MIDI channel
-  of each output: those are the unit's setup and go to it with WRITE.
+  feed it (its inputs). A jack belongs to one device at most. COLOUR picks
+  the box colour: the editor's green (the default), a palette that fits the
+  panel, or CUSTOM for any colour. The same window names the jacks and sets
+  FINAL OUT (REMADJ) of each output: those are the unit's setup and go to it
+  with WRITE. Output MIDI channels are set on the LCD (SETUP → I/O DEF).
+- **BACKUP… and RESTORE…** in the device editor: the unit cannot store
+  devices, so they live only in this browser. BACKUP… saves them (with their
+  colours and where they sit on each preset) to a `.json` file you name;
+  RESTORE… replaces the devices with a backup's, after asking (and warning
+  when the backup was made for another model).
+- **Each preset has its own panel.** A preset's panel holds the devices
+  whose jacks its patches use, so every patch shows. Other devices are not
+  on it until you drag them in from the **device list** on the right of the
+  panel (or double-click them there). Drag a device back to the list to take
+  it off this preset; a device with cables stays. Where each device sits is
+  kept per preset. On a preset where a device has no place yet, the editor
+  places it: a device the preset's patches wire goes in a column after the
+  devices that feed it, level with what feeds it, so cables cross as little
+  as possible (a loop's return still runs back); any other device takes the
+  place it last had. Either way it moves to the nearest spot clear of the
+  other boxes. Once you move a device it stays where you put it. COPY and
+  PASTE carry the panel to the pasted preset.
 - On the panel a device is a box with its inputs on the left and its outputs
-  on the right. Drag a box to move it. Jacks no device owns show as dashed
-  one-jack boxes, named after the jack, when the preset uses them; **ALL
-  JACKS** shows all of them. Double-click one to make it a device.
+  on the right, each labelled with the jack's name (or IN n / OUT n while
+  the jack has none; FINAL OUT outputs have a red port; a * marks a name not written to
+  the unit yet). Drag a box to move it. Jacks no device owns show as dashed
+  one-jack boxes with the jack's name inside. **ALL JACKS** (on by default)
+  shows all of them; turn it off to show only those the preset uses. To give one to a device, tick it in the device
+  editor.
 - Wire a device output to a device input to patch them at 0 dB: drag from
   one port to the other, or click one and then the other. The gain is
   written on the cable (`start→end ▲/▼` for a range, green). Click a
   cable to select it: the LCD shows it in the patch menu, and DOWN /
   UP/DOIT (↓ / ↑) work as in the grid. A selected crosspoint with no cable
-  shows as a dashed line.
+  shows as a dashed line when both its jacks are on the panel; selecting it
+  (in the grid or on the LCD) does not bring them onto it.
 - The strip under the panel has START and END faders (OFF … 0 dB, in the
   unit's steps), ▼ / ▲ for the controller, and REMOVE, which takes the
   cable out and returns the LCD to PLAY. END follows START until it is moved

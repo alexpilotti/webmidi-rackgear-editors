@@ -3,11 +3,12 @@
 
 // The device editor, after BladeEdit's "Hardware Assignments": step through
 // the devices, name them, and tick the Switchblade jacks each one owns (the
-// inputs it feeds, the outputs that feed it). The jack names, FINAL OUT
-// (REMADJ) and the output MIDI channels are the unit's setup and are edited
-// here too; they go to the unit with WRITE. Devices are editor only.
+// inputs it feeds, the outputs that feed it), and pick its box colour. The
+// jack names and FINAL OUT (REMADJ) are the unit's setup and are edited here
+// too; they go to the unit with WRITE. Devices are editor only: BACKUP… and
+// RESTORE… keep them in a file.
 
-import { DEVICE_NAME_LEN, type DeviceSet } from '../devices.ts';
+import { DEFAULT_DEVICE_COLOR, DEVICE_COLORS, DEVICE_NAME_LEN, type DeviceSet } from '../devices.ts';
 import { IO_NAME_LEN, type Setup } from '../model.ts';
 import { h } from './components.ts';
 
@@ -20,17 +21,17 @@ export interface DeviceHost {
   unsent(out: boolean, j: number): boolean;
   /** Devices changed: save them and redraw. */
   devicesChanged(): void;
-  /** The setup changed (names, FINAL OUT, channels): redraw. */
+  /** The setup changed (names, FINAL OUT): redraw. */
   setupChanged(): void;
+  /** Save the devices to a file the user names. */
+  backup(): void;
+  /** Replace the devices with a backup file's; resolves true when they were replaced. */
+  restore(file: File): Promise<boolean>;
 }
 
-/** Open the editor on device `id` (or the first one); `create` makes a new device first, owning those jacks. */
-export function openDeviceDialog(root: HTMLElement, host: DeviceHost, id: string | null, create?: { name: string; toUnit: number[]; fromUnit: number[] }): void {
+/** Open the editor on device `id` (or the first one). */
+export function openDeviceDialog(root: HTMLElement, host: DeviceHost, id: string | null): void {
   const set = host.set, setup = host.setup;
-  if (create) {
-    id = set.add(create.name, create.toUnit, create.fromUnit).id;
-    host.devicesChanged();
-  }
   let cur = Math.max(0, set.devices.findIndex((d) => d.id === id));
   const dlg = h('dialog', { class: 'dv-dialog', 'aria-labelledby': 'dv-dialog-title' });
   const body = h('div', { class: 'dv-dlg-body' });
@@ -62,7 +63,7 @@ export function openDeviceDialog(root: HTMLElement, host: DeviceHost, id: string
         h('span', { class: 'silk', text: set.devices.length ? `${cur + 1} OF ${set.devices.length} DEVICES` : 'NO DEVICES' }),
         btn('▶', 'Next device', () => { cur = (cur + 1) % set.devices.length; draw(); }, set.devices.length < 2)));
     if (!d) {
-      body.replaceChildren(top, h('p', { class: 'dv-dlg-note', text: 'No devices yet. NEW DEVICE makes one; then tick the Switchblade inputs it feeds and the outputs that feed it.' }));
+      body.replaceChildren(top, h('p', { class: 'dv-dlg-note', text: 'No devices yet. NEW DEVICE makes one; then tick the corresponding Switchblade inputs and outputs.' }));
       return;
     }
 
@@ -96,40 +97,66 @@ export function openDeviceDialog(root: HTMLElement, host: DeviceHost, id: string
       const o = set.ownerOfIn(j);
       return h('div', { class: 'dv-dlg-row' },
         tick(o === d, `${d.name} feeds IN ${j + 1}`, `This device feeds Switchblade input ${j + 1} (a device output)`, (on) => { set.setToUnit(d, j, on); host.devicesChanged(); draw(); }),
-        h('b', { text: `IN ${j + 1}` }), jackName(false, j), owner(o !== d ? o : undefined));
+        jackName(false, j), owner(o !== d ? o : undefined));
     });
     const outRows = Array.from({ length: host.outs }, (_, j) => {
       const o = set.ownerOfOut(j);
-      const ch = h('select', { class: 'dv-dlg-ch', 'aria-label': `MIDI channel of the device on OUT ${j + 1}`, title: 'MIDI channel of the device on this output (setup, sent with WRITE): its program changes are set per preset in MIDI OUT' }) as HTMLSelectElement;
-      ch.append(h('option', { value: '', text: 'NOCH' }), ...Array.from({ length: 16 }, (_, k) => h('option', { value: String(k), text: `CH${String(k + 1).padStart(2, '0')}` })));
-      const v = setup.outChannel(j);
-      ch.value = v === null ? '' : String(v);
-      ch.addEventListener('change', () => { setup.setOutChannel(j, ch.value === '' ? null : Number(ch.value)); host.setupChanged(); });
       return h('div', { class: 'dv-dlg-row' },
         tick(o === d, `OUT ${j + 1} feeds ${d.name}`, `Switchblade output ${j + 1} feeds this device (a device input)`, (on) => { set.setFromUnit(d, j, on); host.devicesChanged(); draw(); }),
-        h('b', { text: `OUT ${j + 1}` }), jackName(true, j),
-        tick(setup.remoteAdjust(j), `OUT ${j + 1} final out`, 'FINAL OUT: a final output (to an amplifier), adjusted by REMOTE ADJUST (REMADJ, setup, sent with WRITE)', (on) => { setup.setRemoteAdjust(j, on); host.setupChanged(); }),
-        ch, owner(o !== d ? o : undefined));
+        jackName(true, j),
+        owner(o !== d ? o : undefined),
+        h('span', { class: 'dv-dlg-finalcell' },
+          tick(setup.remoteAdjust(j), `OUT ${j + 1} final out`, 'FINAL OUT: a final output (to an amplifier), adjusted by REMOTE ADJUST (REMADJ, setup, sent with WRITE)', (on) => { setup.setRemoteAdjust(j, on); host.setupChanged(); })));
     });
 
+    // Box colour: the palette, plus any colour from the system picker.
+    const current = d.color ?? DEFAULT_DEVICE_COLOR;
+    const pick = (c: string) => { set.setColor(d, c); host.devicesChanged(); draw(); };
+    const swatches = DEVICE_COLORS.map(({ name: n, color }) => {
+      const b = h('button', { class: `dv-dlg-swatch${color === current ? ' on' : ''}`, title: `${n}${color === DEFAULT_DEVICE_COLOR ? ' (default)' : ''}`, 'aria-label': `Colour ${n}`, 'aria-pressed': String(color === current) });
+      b.style.background = color;
+      b.addEventListener('click', () => pick(color));
+      return b;
+    });
+    const custom = DEVICE_COLORS.every((c) => c.color !== current);
+    const picker = h('input', { type: 'color', class: `dv-dlg-picker${custom ? ' on' : ''}`, 'aria-label': 'Custom colour', title: 'Custom colour' }) as HTMLInputElement;
+    picker.value = current;
+    picker.addEventListener('input', () => { set.setColor(d, picker.value); host.devicesChanged(); });
+    picker.addEventListener('change', () => draw());
+
     body.replaceChildren(top,
-      h('label', { class: 'dv-dlg-field' }, h('span', { class: 'silk', text: 'DEVICE NAME' }), name),
+      h('div', { class: 'dv-dlg-fields' },
+        h('label', { class: 'dv-dlg-field' }, h('span', { class: 'silk', text: 'DEVICE NAME' }), name),
+        h('div', { class: 'dv-dlg-field', role: 'group', 'aria-label': 'Box colour' },
+          h('span', { class: 'silk', text: 'COLOUR' }), ...swatches,
+          h('span', { class: 'silk dv-dlg-custom', text: 'CUSTOM' }), picker)),
       h('div', { class: 'dv-dlg-cols' },
         h('div', { class: 'dv-dlg-col' },
-          h('div', { class: 'dv-dlg-head' }, h('span', { class: 'silk', text: 'ITS OUTPUTS → SWITCHBLADE INPUTS' })),
+          h('div', { class: 'dv-dlg-head', title: 'Switchblade inputs: tick the ones this device feeds (its outputs)' }, h('span', { class: 'silk', text: 'INPUTS' })),
           ...inRows),
         h('div', { class: 'dv-dlg-col' },
-          h('div', { class: 'dv-dlg-head' }, h('span', { class: 'silk', text: 'ITS INPUTS ← SWITCHBLADE OUTPUTS' }), h('span', { class: 'silk dv-dlg-final', text: 'FINAL OUT · MIDI' })),
+          h('div', { class: 'dv-dlg-head', title: 'Switchblade outputs: tick the ones that feed this device (its inputs). FINAL OUT marks the ones going to an amplifier.' }, h('span', { class: 'silk', text: 'OUTPUTS' }), h('span', { class: 'silk dv-dlg-final', text: 'FINAL OUT' })),
           ...outRows)),
-      h('p', { class: 'dv-dlg-note', text: 'Devices and where they sit are kept in this browser only. Jack names, FINAL OUT and MIDI channels are the unit\'s setup: they go to the unit with WRITE. A jack belongs to one device at most: ticking it here moves it.' }));
+      h('p', { class: 'dv-dlg-note', text: 'Devices and where they sit are kept in this browser only (the unit cannot store them): BACKUP… saves them to a file. Jack names and FINAL OUT are the unit\'s setup: they go to the unit with WRITE. A jack belongs to one device at most: ticking it here moves it.' }));
   };
 
-  const close = h('button', { class: 'rack-btn dv-dlg-btn dv-dlg-close', text: 'OK' });
+  const close = h('button', { class: 'rack-btn dv-dlg-btn dv-dlg-close', text: 'CLOSE' });
   close.addEventListener('click', () => dlg.close());
+  // The unit cannot hold the devices: keep a copy in a file.
+  const backup = h('button', { class: 'rack-btn dv-dlg-btn', text: 'BACKUP…', title: 'Save the devices, their colours and where they sit on each preset to a file (the unit cannot store them)' });
+  backup.addEventListener('click', () => host.backup());
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: '' }) as HTMLInputElement;
+  const restore = h('button', { class: 'rack-btn dv-dlg-btn', text: 'RESTORE…', title: 'Replace the devices with the ones in a backup file' });
+  restore.addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (f && (await host.restore(f))) { cur = 0; draw(); }
+  });
   dlg.addEventListener('close', () => dlg.remove());
   // Typing here is not for the panel's keys.
   dlg.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
-  dlg.append(h('div', { class: 'midi-title', id: 'dv-dialog-title', text: 'DEVICES' }), body, h('div', { class: 'dv-dlg-foot' }, close));
+  dlg.append(h('div', { class: 'midi-title', id: 'dv-dialog-title', text: 'DEVICES' }), body, h('div', { class: 'dv-dlg-foot' }, backup, restore, file, h('span', { class: 'dv-dlg-spacer' }), close));
   draw();
   root.append(dlg);
   dlg.showModal();

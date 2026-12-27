@@ -103,7 +103,8 @@ Rules for all apps:
   (`showSaveFilePicker`) where the browser has it, else a name prompt and a
   download. It offers the last name loaded or saved, kept under a
   `<app>-filename` localStorage key (`a2-`, `jmp1-`, `gforce-`, `mp1-`, `sb-`); the
-  A2's SAVE PROG instead offers a name built from the program. `savefile.ts`
+  A2's SAVE PROG instead offers a name built from the program. Other files
+  (the Switchblade's device backups, `.json`) pass a `FileKind`. `savefile.ts`
   is identical in every app: a new app copies it, and a change to one copy
   goes to all of them.
 - **Dev server.** The browser pane's `preview_start` with `.claude/launch.json`
@@ -308,7 +309,7 @@ refused until their maps are decoded.
 | `src/ui/components.ts` | `CharLcd` (2 × 20), `PanelKey` (MODE, SELECT, DOWN, UP/DOIT), LEDs |
 | `src/devices.ts` | `DeviceSet` (editor-only devices owning jacks, their places) and the DEVICES view's geometry; no DOM (tested) |
 | `src/ui/devicepanel.ts` | `DevicePanel`: the DEVICES view (device boxes, SVG cables, gain strip); holds no preset data |
-| `src/ui/devicedialog.ts` | The device editor (BladeEdit's Hardware Assignments): devices, their jacks, jack names, FINAL OUT, MIDI channels |
+| `src/ui/devicedialog.ts` | The device editor (BladeEdit's Hardware Assignments): devices, their jacks and box colours, jack names, FINAL OUT; BACKUP… / RESTORE… of the devices to a `.json` file |
 | `docs/Switchblade_8B_Manual.pdf` | Sound Sculpture's 8B manual: setup, menus, Preset Manager, remote commands; has text, so `pdftotext` works. Printed page numbers are cited (PDF page = printed + 1) |
 | `docs/Switchblade_GL_Manual.pdf` | Sound Sculpture's GL manual (16 × 16, 4 relays, 75 or 125 presets); has text |
 | `docs/Switchblade_8F_Manual.pdf` | Sound Sculpture's 8F manual (8 × 8, at most 16 connections, 2 relays); has text. It names a "Switchblade System Exclusive Command Set" document, not found yet |
@@ -343,9 +344,12 @@ refused until their maps are decoded.
   App (`editPatch`, `connectPatch`, `setPatchGains`, `removePatch`), so the
   views, the LCD and the list always agree. A change to how patches are
   edited goes to both views. Devices and their places are editor only
-  (`sb-devices`, keyed by poll code); a jack belongs to one device at most,
-  and jacks no device owns show as one-jack boxes when used (or with ALL
-  JACKS), so every patch is visible. DEVICES is the default; the chosen view
+  (`sb-devices`, keyed by poll code); a jack belongs to one device at most.
+  Each preset has its own panel (`scenes` in `DeviceSet`, places per
+  preset): a device is on it when the user dragged it there from the device
+  list, or when the preset's patches use its jacks; jacks no device owns show
+  as one-jack boxes when used (or with ALL JACKS). Either way every patch is
+  visible. DEVICES is the default; the chosen view
   is `view` in `sb-editor`.
 - **Two models in the app:** `unit` is the model that answered the poll;
   `spec` is the model of the memory held (`bank.spec`), which the panel,

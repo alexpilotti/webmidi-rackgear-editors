@@ -157,7 +157,6 @@ button { font: inherit; color: inherit; }
 /* ------------------------------------------------------------------ matrix */
 
 .matrix .face { padding: 12px 14px 14px 18px; flex-direction: column; align-items: stretch; gap: 8px; }
-.mx-title { font-size: 10px !important; }
 .mx-grid {
   display: grid;
   grid-template-columns: 130px repeat(var(--outs, 8), 1fr);
@@ -243,25 +242,53 @@ button { font: inherit; color: inherit; }
 .dv-bar { display: flex; align-items: center; gap: 8px; }
 .dv-bar .lib-btn { padding: 0 12px; height: 24px; }
 .dv-help { margin-right: auto; font-size: 10px; color: var(--silk-dim); }
+.dv-body { display: flex; gap: 10px; align-items: stretch; }
 .dv-field {
-  width: 1376px; align-self: center;
+  box-sizing: content-box;
   background: #0b0b0b; border: 2px solid #050505; box-shadow: inset 0 0 10px #000;
 }
+.dv-field.drop { border-color: var(--lcd-bg-2); }
+/* The device list beside the panel: drag a device onto the panel, or back here to take it off. */
+.dv-list {
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  background: #0b0b0b; border: 2px solid #050505; box-shadow: inset 0 0 10px #000;
+}
+.dv-list.drop { border-color: var(--lcd-bg); }
+.dv-list.nodrop { border-color: var(--led-red); }
+.dv-list-head .silk { font-size: 10px; }
+.dv-list-items { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex: 1; }
+.dv-list-note { margin: 0; font-size: 10px; line-height: 1.35; color: var(--silk-dim); }
+.dv-item {
+  display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 3px;
+  background: #18191a; border: 1px solid #2a2b2e; font-size: 11px; color: #d6dfb5; cursor: grab; user-select: none;
+}
+.dv-item:hover { border-color: #4a4c52; }
+.dv-item.on, .dv-item.used { cursor: default; color: var(--silk-dim); background: transparent; border-style: dashed; }
+.dv-item.on .dv-item-sw, .dv-item.used .dv-item-sw { opacity: 0.45; }
+.dv-item-sw { flex: none; width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, 0.7); }
+.dv-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-svg { display: block; user-select: none; touch-action: none; font-family: Menlo, Consolas, monospace; }
 .dv-dev { cursor: grab; }
 .dv-dev:active { cursor: grabbing; }
 .dv-name { fill: #d6dfb5; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; }
-.dv-box { stroke: #2b2e66; stroke-width: 1; }
-.dv-dev .dv-box { fill: #7d82d6; }
+.dv-box { stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; }
+.dv-dev .dv-box { fill: var(--lcd-bg); }
 .dv-shine { fill: rgba(255, 255, 255, 0.35); pointer-events: none; }
 .dv-dev.loose .dv-box { fill: #3a3c52; stroke: #5b5e80; stroke-dasharray: 4 3; }
 .dv-dev.loose .dv-shine { fill: rgba(255, 255, 255, 0.08); }
 .dv-dev.loose .dv-name { fill: #9a9fb8; font-style: italic; }
 .dv-port { cursor: crosshair; }
 .dv-port .ring { fill: #f4f4ef; stroke: #111; stroke-width: 1.5; }
+/* FINAL OUT ports: the unit's LED red. */
+.dv-port.final .ring { fill: var(--led-red); }
+/* A jack name not written to the unit: a bold * in the name's ink on light boxes (amber would vanish on
+   an amber box), amber as in the grid on dark boxes and jack boxes. */
+.dv-unsent { font-weight: 700; }
+.dv-dev.loose .dv-unsent, .dv-dev.dark .dv-unsent { fill: var(--led-amber); }
 .dv-port:hover .ring, .dv-port.sel .ring { fill: var(--lcd-bg); }
 .dv-port.armed .ring { fill: var(--led-amber); }
-.dv-tag { fill: #f4f4ef; font-size: 9px; pointer-events: none; }
+.dv-tag { fill: #141513; font-size: 9px; pointer-events: none; }
+.dv-dev.loose .dv-tag, .dv-dev.dark .dv-tag { fill: #f4f4ef; }
 .dv-cable { cursor: pointer; }
 .dv-cable .hit { fill: none; stroke: transparent; stroke-width: 14; }
 .dv-cable .cord { fill: none; stroke: #c9ccd8; stroke-width: 2.5; stroke-linecap: round; }
@@ -305,24 +332,34 @@ button { font: inherit; color: inherit; }
 .dv-dlg-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .dv-dlg-nav .silk { min-width: 120px; text-align: center; font-size: 11px; }
 .dv-dlg-field { display: flex; align-items: center; gap: 10px; }
-.dv-dlg-name, .dv-dlg-jack, .dv-dlg-ch {
+.dv-dlg-name, .dv-dlg-jack {
   font-family: Menlo, Consolas, monospace; font-size: 12px; color: var(--lcd-ink); background: var(--lcd-bg);
   border: none; padding: 2px 4px;
 }
 .dv-dlg-name { width: 20ch; }
+.dv-dlg-fields { display: flex; align-items: center; gap: 28px; }
+.dv-dlg-swatch {
+  width: 20px; height: 20px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.7); border-radius: 3px; cursor: pointer;
+}
+.dv-dlg-swatch.on, .dv-dlg-picker.on { outline: 2px solid #f4f4ef; outline-offset: 2px; }
+.dv-dlg-custom { margin-left: 6px; font-size: 10px; }
+.dv-dlg-picker { width: 30px; height: 22px; padding: 0; border: 1px solid #050505; background: #0b0b0b; cursor: pointer; }
 .dv-dlg-jack { width: 10ch; }
-.dv-dlg-cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 24px; }
+.dv-dlg-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .dv-dlg-col { display: flex; flex-direction: column; gap: 3px; background: #0b0b0b; border: 2px solid #050505; padding: 8px 10px; }
 .dv-dlg-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
 .dv-dlg-head .silk { font-size: 10px; }
 .dv-dlg-row { display: flex; align-items: center; gap: 8px; font-family: Menlo, Consolas, monospace; font-size: 11px; min-height: 22px; }
-.dv-dlg-row b { width: 6ch; color: var(--lcd-bg); }
 .dv-dlg-row input[type='checkbox'] { accent-color: var(--lcd-bg); margin: 0; }
 .dv-dlg-jackcell { display: inline-flex; align-items: center; gap: 2px; }
 .dv-dlg-jackcell .unsent { font-style: normal; font-weight: 700; color: var(--led-amber); width: 1ch; }
-.dv-dlg-owner { color: var(--silk-dim); font-size: 10px; }
+.dv-dlg-owner { flex: 1; color: var(--silk-dim); font-size: 10px; }
+/* FINAL OUT: its own column at the right, each tick centred under the heading. */
+.dv-dlg-final, .dv-dlg-finalcell { width: 64px; text-align: center; }
+.dv-dlg-finalcell { display: inline-flex; justify-content: center; }
 .dv-dlg-note { margin: 0; font-size: 11px; color: #9a9a96; line-height: 1.4; white-space: normal; }
-.dv-dlg-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+.dv-dlg-foot { display: flex; gap: 8px; margin-top: 14px; }
+.dv-dlg-spacer { flex: 1; }
 .dv-dlg-close { min-width: 90px; }
 
 /* ------------------------------------------------------------------ MIDI unit */

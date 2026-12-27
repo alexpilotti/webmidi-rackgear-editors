@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { CMD, codecFromInstance, fileModel, isCommand, REPLY, splitSysex, unitId } from '../src/codec.ts';
 import { chunks, gainText, Memory, modelByCode, Preset, presetReads, runs, SB8B, SBGL } from '../src/model.ts';
-import { bezierAt, cableCurve, DeviceSet, PANEL_W, panelHeight, placeLabels, portPos } from '../src/devices.ts';
+import { bezierAt, cableCurve, DEFAULT_DEVICE_COLOR, DEVICE_COLORS, DeviceSet, isDark, overlaps, PANEL_W, panelHeight, placeLabels, portPos } from '../src/devices.ts';
 
 let failures = 0;
 const test = (name: string, fn: () => void) => {
@@ -331,24 +331,149 @@ test('devices: jacks belong to one device at most (DEVICES view)', () => {
   eq(DeviceSet.parse({ devices: [{ id: 'd1', name: 'n', toUnit: [0, 99, -1, 'x'] }] }).devices[0].toUnit, [0], 'bad jacks are dropped');
 });
 
+test('devices: box colours', () => {
+  const set = new DeviceSet();
+  const a = set.add('a'), b = set.add('b');
+  eq([a.color, DEVICE_COLORS[0].color, DEFAULT_DEVICE_COLOR], [undefined, '#a8c43c', '#a8c43c'], 'no colour = the LCD green, first in the palette');
+  set.setColor(a, '#62B6DC');
+  set.setColor(b, '#123456');
+  eq([a.color, b.color], ['#62b6dc', '#123456'], 'palette or custom, kept lower case');
+  const back = DeviceSet.parse(JSON.parse(JSON.stringify(set)));
+  eq(back.devices.map((d) => d.color), ['#62b6dc', '#123456'], 'stored and read back');
+  set.setColor(a, DEFAULT_DEVICE_COLOR);
+  set.setColor(b, 'red');
+  eq([a.color, b.color, 'color' in a], [undefined, undefined, false], 'the default and bad values clear it');
+  eq(DeviceSet.parse({ devices: [{ id: 'd1', name: 'n', color: 'url(x)' }] }).devices[0].color, undefined, 'bad stored colours are dropped');
+  eq(new Set(DEVICE_COLORS.map((c) => c.color)).size, DEVICE_COLORS.length, 'no colour twice');
+  eq(DEVICE_COLORS.filter((c) => isDark(c.color)).map((c) => c.name), [], 'the palette takes dark tags');
+  eq([isDark('#123456'), isDark('#000000'), isDark('#ffffff')], [true, true, false], 'dark custom colours get light tags');
+});
+
 test('devices: what the panel draws', () => {
   const set = new DeviceSet();
+  eq(set.allJacks, true, 'ALL JACKS is on by default');
+  set.allJacks = false;
   set.add('echo', [1, 9], [7]);
   const name = (out: boolean, j: number) => `${out ? 'OUT' : 'IN'} ${j + 1}`;
   const used = { ins: new Set([0, 1]), outs: new Set([7, 3]) };
-  const p = set.placed(8, 8, used, name);
+  const p = set.placed(0, 8, 8, used, name);
   eq(p.map((d) => [d.id, d.loose, d.toUnit, d.fromUnit]), [['d1', false, [1], [7]], ['in-0', true, [0], []], ['out-3', true, [], [3]]],
     'jacks the model lacks are left out; loose jacks only when used');
   set.allJacks = true;
-  eq(set.placed(8, 8, used, name).length, 1 + 7 + 7, 'ALL JACKS: every jack no device owns');
+  eq(set.placed(0, 8, 8, used, name).length, 1 + 7 + 7, 'ALL JACKS: every jack no device owns');
   const H = panelHeight(8);
-  for (const d of set.placed(8, 8, used, name)) {
+  for (const d of set.placed(0, 8, 8, used, name)) {
     if (d.x < 0 || d.y < 0 || d.x + d.w > PANEL_W || d.y + d.h > H) throw new Error(`${d.id} off the panel`);
   }
-  set.pos.d1 = { x: -500, y: 9999 };
-  const e = set.placed(8, 8, used, name)[0];
+  set.setPlace(0, 'd1', { x: -500, y: 9999 });
+  const e = set.placed(0, 8, 8, used, name)[0];
   eq([e.x >= 0, e.y + e.h <= H], [true, true], 'a stored place is kept on the panel');
   eq([portPos(e, false, 0).x, portPos(e, true, 0).x], [e.x, e.x + e.w], 'inputs on the left, outputs on the right');
+});
+
+test('devices: each preset has its own panel', () => {
+  const set = new DeviceSet();
+  set.allJacks = false;
+  const amp = set.add('amp', [], [6]), echo = set.add('echo', [5], [4]), tuner = set.add('tuner', [], [7]);
+  const name = (out: boolean, j: number) => `${out ? 'OUT' : 'IN'} ${j + 1}`;
+  const none = { ins: new Set<number>(), outs: new Set<number>() };
+  const ids = (k: number, used = none) => set.placed(k, 8, 8, used, name).map((d) => d.id);
+  eq(ids(0), [], 'a preset with no patches starts empty: no device is on it by default');
+  eq(ids(0, { ins: new Set([5]), outs: new Set([6]) }), [amp.id, echo.id], 'a device whose jacks the preset patches is on it already');
+  set.setPlace(0, tuner.id, { x: 400, y: 100 });
+  eq([ids(0), ids(1)], [[tuner.id], []], 'a device dragged onto one preset is on that one only');
+  set.setPlace(1, tuner.id, { x: 700, y: 60 });
+  const at = (k: number) => { const d = set.placed(k, 8, 8, none, name)[0]; return [d.x, d.y]; };
+  eq([at(0), at(1)], [[400, 100], [700, 60]], 'its place is kept per preset');
+  eq(set.placed(2, 8, 8, { ins: new Set(), outs: new Set([7]) }, name)[0].x, 700, 'a preset with no place for it uses its last place');
+  set.takeOff(0, tuner.id);
+  eq([ids(0), set.onPanel(0, tuner.id), set.onPanel(1, tuner.id)], [[], false, true], 'taken off one preset only');
+  set.copyScene(1, 3);
+  eq(ids(3), [tuner.id], 'a pasted preset takes the panel with it');
+  const back = DeviceSet.parse(JSON.parse(JSON.stringify(set)));
+  eq([back.scenes, back.pos], [set.scenes, set.pos], 'stored and read back');
+  set.remove(tuner.id);
+  eq([ids(1), ids(3), set.pos[tuner.id]], [[], [], undefined], 'a deleted device leaves every panel');
+  eq(Object.keys(DeviceSet.parse({ scenes: { 2: { d1: { x: 1, y: 2 } }, x: {}, 3: { d2: { x: 'a', y: 1 } } } }).scenes), ['2', '3'], 'bad stored panels are dropped');
+});
+
+test('devices: backup and restore', () => {
+  const set = new DeviceSet();
+  const a = set.add('MP-1', [3, 4], [2, 3]);
+  set.setColor(a, '#62b6dc');
+  set.add('EL34', [], [6, 7]);
+  set.setPlace(4, a.id, { x: 120, y: 60 });
+  set.allJacks = false;
+  const text = set.backup(0x38, 'Switchblade 8B');
+  const r = DeviceSet.restore(text);
+  if (typeof r === 'string') throw new Error(r);
+  eq([r.code, r.model], [0x38, 'Switchblade 8B']);
+  eq(JSON.stringify(r.set.toJSON()), JSON.stringify(set.toJSON()), 'everything comes back');
+  const into = new DeviceSet();
+  into.assign(r.set);
+  eq(into.add('NEW').id, 'd3', 'new devices keep counting after the restored ones');
+  eq(typeof DeviceSet.restore('{"devices": []}'), 'string', 'other JSON is refused');
+  eq(typeof DeviceSet.restore('F0 00'), 'string', 'non-JSON is refused');
+});
+
+test('devices: placed by default without overlapping', () => {
+  const set = new DeviceSet();
+  set.allJacks = false;
+  for (let i = 0; i < 6; i++) set.add(`dev ${i}`, [i], [i]);
+  const name = (out: boolean, j: number) => `${out ? 'OUT' : 'IN'} ${j + 1}`;
+  const all = { ins: new Set([0, 1, 2, 3, 4, 5, 6, 7]), outs: new Set([0, 1, 2, 3, 4, 5, 6, 7]) };
+  // Every device used: all where they last were, which is the same spot for all of them.
+  for (const d of set.devices) set.pos[d.id] = { x: 500, y: 100 };
+  const check = (p: ReturnType<typeof set.placed>, msg: string) => {
+    for (let a = 0; a < p.length; a++) for (let b = a + 1; b < p.length; b++) {
+      if (overlaps(p[a], p[b])) throw new Error(`${msg}: ${p[a].id} overlaps ${p[b].id}`);
+    }
+  };
+  const p = set.placed(0, 8, 8, all, name);
+  eq(p.filter((d) => !d.loose).length, 6);
+  check(p, 'devices and loose jacks');
+  eq([p[0].x, p[0].y], [500, 100], 'the first keeps its place; the others move to the nearest free spot');
+  // A device the user put somewhere stays there; the others avoid it.
+  set.setPlace(0, 'd3', { x: 500, y: 100 });
+  const q = set.placed(0, 8, 8, all, name);
+  eq([q[2].x, q[2].y], [500, 100], 'a place the user chose is kept');
+  check(q, 'around a chosen place');
+  // A device about to be put on the panel (double-click in the list) gets a free spot too.
+  const one = set.placed(1, 8, 8, { ins: new Set([0]), outs: new Set() }, name, 'd2');
+  eq(one.map((d) => d.id), ['d1', 'd2']);
+  check(one, 'extra device');
+});
+
+test('devices: laid out along the signal flow, without crossing cables', () => {
+  const set = new DeviceSet();
+  // Two chains, added out of order: IN 1 → PRE A → AMP A, IN 3 → PRE B → AMP B.
+  set.add('AMP B', [], [3]);
+  set.add('PRE A', [1], [0]);
+  set.add('AMP A', [], [1]);
+  set.add('PRE B', [3], [2]);
+  const name = (out: boolean, j: number) => `${out ? 'OUT' : 'IN'} ${j + 1}`;
+  const links = [0, 1, 2, 3].map((j) => ({ input: j, output: j }));
+  const p = set.placed(0, 8, 8, { ins: new Set([0, 1, 2, 3]), outs: new Set([0, 1, 2, 3]), links }, name);
+  const by = (n: string) => p.find((d) => d.name === n)!;
+  const [preA, preB, ampA, ampB] = [by('PRE A'), by('PRE B'), by('AMP A'), by('AMP B')];
+  eq(preA.x === preB.x && ampA.x === ampB.x && preA.x < ampA.x, true, 'a column per step of the chain');
+  eq(preA.y < preB.y && ampA.y < ampB.y, true, 'the chains keep the order of their inputs');
+  // No two cables (as straight lines between their ports) cross.
+  const port = (j: number, out: boolean) => {
+    const d = p.find((x) => (out ? x.fromUnit : x.toUnit).includes(j))!;
+    return portPos(d, !out, (out ? d.fromUnit : d.toUnit).indexOf(j));
+  };
+  const seg = links.map((l) => [port(l.input, false), port(l.output, true)]);
+  const side = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  for (let i = 0; i < seg.length; i++) for (let j = i + 1; j < seg.length; j++) {
+    const [a, b] = seg[i], [c, d] = seg[j];
+    if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) throw new Error(`cables ${i} and ${j} cross`);
+  }
+  for (let a = 0; a < p.length; a++) for (let b = a + 1; b < p.length; b++) eq(overlaps(p[a], p[b]), false, `${p[a].id} / ${p[b].id}`);
+  // A place the user chose wins over the layout.
+  set.setPlace(0, preA.id, { x: 300, y: 200 });
+  const q = set.placed(0, 8, 8, { ins: new Set([0, 1, 2, 3]), outs: new Set([0, 1, 2, 3]), links }, name);
+  eq([q.find((d) => d.name === 'PRE A')!.x, q.find((d) => d.name === 'PRE A')!.y], [300, 200]);
 });
 
 test('devices: cables and labels', () => {

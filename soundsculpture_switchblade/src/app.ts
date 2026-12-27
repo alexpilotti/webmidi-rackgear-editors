@@ -9,7 +9,7 @@ import {
 } from './model.ts';
 import { rememberSyxName, saveSyx } from './savefile.ts';
 import { CharLcd, h, led, PanelKey } from './ui/components.ts';
-import { DeviceSet, type Placed } from './devices.ts';
+import { DEFAULT_DEVICE_COLOR, DeviceSet, type Placed } from './devices.ts';
 import { openDeviceDialog } from './ui/devicedialog.ts';
 import { DevicePanel, type PanelCable } from './ui/devicepanel.ts';
 
@@ -25,6 +25,8 @@ const GROUPS = ['PRSET', 'SETUP', 'PRSTMNGR'];
 
 /** localStorage key of the last .syx name loaded or saved. */
 const FILE_KEY = 'sb-filename';
+/** The last device backup loaded or saved. */
+const DEVICES_FILE_KEY = 'sb-devices-filename';
 const REPLY_TIMEOUT = 2000; // BladeEdit's timeout for every request
 const POLL_TIMEOUT = 600;
 const WRITE_SETTLE = 30; // BladeEdit waits 30 ms after a write before reading it back
@@ -70,6 +72,8 @@ export class App {
   modelCode: number | null = null;
   revision: number | null = null;
   private clipboard: Uint8Array | null = null;
+  /** The preset (and model) the clipboard came from: a paste takes its devices panel too. */
+  private clipboardFrom: { k: number; code: number } | null = null;
 
   // ---- panel state
   menu: Menu = 'play';
@@ -471,7 +475,7 @@ export class App {
     } catch { /* storage unavailable */ }
   }
 
-  /** The device editor, on a device; a loose jack opens it on a new device that owns that jack. */
+  /** The device editor, on a device (or the first one). */
   editDevices(d: Placed | null = null): void {
     if (this.menu === 'wait') return;
     this.loadDevices();
@@ -480,18 +484,54 @@ export class App {
       unsent: (out: boolean, j: number) => this.nameUnsent(out, j),
       devicesChanged: () => { this.saveDevices(); this.render(); },
       setupChanged: () => this.render(),
+      backup: () => void this.backupDevices(),
+      restore: (f: File) => this.restoreDevices(f),
     };
-    if (d?.loose) {
-      const out = d.fromUnit.length > 0, j = out ? d.fromUnit[0] : d.toUnit[0];
-      const name = (out ? this.bank.setup.outName(j) : this.bank.setup.inName(j)).trim() || `${out ? 'OUT' : 'IN'} ${j + 1}`;
-      // The new device keeps the loose jack's place.
-      const pos = { x: d.x, y: d.y };
-      openDeviceDialog(this.root, host, null, { name, toUnit: d.toUnit, fromUnit: d.fromUnit });
-      const made = this.devices.devices[this.devices.devices.length - 1];
-      this.devices.pos[made.id] = pos;
-      this.saveDevices();
-      this.render();
-    } else openDeviceDialog(this.root, host, d?.id ?? null);
+    openDeviceDialog(this.root, host, d?.id ?? null);
+  }
+
+  /** Save the devices (for the memory's model) to a backup file. */
+  private async backupDevices(): Promise<void> {
+    const text = this.devices.backup(this.spec.code, this.spec.name);
+    try {
+      const done = await saveSyx(new Blob([text], { type: 'application/json' }), DEVICES_FILE_KEY, 'switchblade-devices.json',
+        { description: 'Switchblade devices', ext: '.json', mime: 'application/json' });
+      if (done) this.status(`${done} ${this.devices.devices.length} devices backed up.`);
+    } catch (e) {
+      this.status(`Backup failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** Replace the devices with a backup file's, after a check that it fits. */
+  private async restoreDevices(file: File): Promise<boolean> {
+    const r = DeviceSet.restore(await file.text());
+    if (typeof r === 'string') {
+      this.status(`${file.name}: ${r}`);
+      return false;
+    }
+    const other = r.code !== null && r.code !== this.spec.code;
+    const ask = `${other ? `${file.name} was made for a ${r.model || 'different model'}, not the ${this.spec.name}. ` : ''}` +
+      `Replace the ${this.devices.devices.length} devices here with the ${r.set.devices.length} in ${file.name}?`;
+    if ((this.devices.devices.length || other) && !confirm(ask)) return false;
+    this.devices.assign(r.set);
+    this.saveDevices();
+    rememberSyxName(DEVICES_FILE_KEY, file.name);
+    this.render();
+    this.status(`Restored ${r.set.devices.length} devices from ${file.name}.`);
+    return true;
+  }
+
+  /** Put a device from the list on this preset's panel: at p, or at the free spot nearest where it last was. */
+  private placeDevice(id: string, p: { x: number; y: number } | null): void {
+    if (this.menu === 'wait' || !this.devices.get(id)) return;
+    if (!p) {
+      const { ins, outs, used, jackName } = this.panelParts();
+      p = this.devices.placed(this.current, ins, outs, used, jackName, id).find((d) => d.id === id) ?? null;
+      if (!p) return;
+    }
+    this.devices.setPlace(this.current, id, p);
+    this.saveDevices();
+    this.render();
   }
 
   /**
@@ -575,6 +615,7 @@ export class App {
 
   copyPreset(): void {
     this.clipboard = this.preset.data.slice();
+    this.clipboardFrom = { k: this.current, code: this.spec.code };
     this.status(`Preset ${this.current + 1} "${this.preset.name.trim()}" copied.`);
     this.render();
   }
@@ -584,6 +625,13 @@ export class App {
     const name = new Preset(this.clipboard).name.trim();
     if (!confirm(`Replace preset ${this.current + 1} "${this.preset.name.trim()}" with the copy of "${name}"?`)) return;
     this.preset.data.set(this.clipboard);
+    // The devices panel goes with it (editor only).
+    const from = this.clipboardFrom;
+    if (from && from.code === this.spec.code && from.k !== this.current) {
+      this.loadDevices();
+      this.devices.copyScene(from.k, this.current);
+      this.saveDevices();
+    }
     this.status(`Pasted "${name}" into preset ${this.current + 1}.`);
     this.changed();
   }
@@ -1160,7 +1208,7 @@ export class App {
   }
 
   private buildMatrix(): HTMLElement {
-    this.matrixTitle = h('div', { class: 'silk mx-title' });
+    this.matrixTitle = h('div', { class: 'midi-title' });
     this.matrixExtra = h('div', { class: 'mx-extra' });
     const grid = h('div', { class: 'mx-grid' });
     this.matrixEl = grid;
@@ -1190,7 +1238,9 @@ export class App {
       connect: (i, o) => this.connectPatch(i, o),
       set: (i, o, start, end, up, f) => this.setPatchGains(i, o, start, end, up, f),
       remove: (i, o) => this.removePatch(i, o),
-      moved: (id, x, y) => { this.devices.pos[id] = { x, y }; this.saveDevices(); this.render(); },
+      moved: (id, x, y) => { this.devices.setPlace(this.current, id, { x, y }); this.saveDevices(); this.render(); },
+      place: (id, p) => this.placeDevice(id, p),
+      takeOff: (id) => { this.devices.takeOff(this.current, id); this.saveDevices(); this.render(); },
       edit: (d) => this.editDevices(d),
       devices: () => this.editDevices(),
       allJacks: (on) => { this.devices.allJacks = on; this.saveDevices(); this.render(); },
@@ -1202,7 +1252,7 @@ export class App {
       return b;
     };
     return h('section', { class: 'unit matrix' }, this.ear(), h('div', { class: 'face' },
-      h('div', { class: 'lib-head' }, h('div', { class: 'midi-title', text: 'MATRIX' }), this.matrixTitle,
+      h('div', { class: 'lib-head' }, this.matrixTitle,
         h('div', { class: 'view-sw', role: 'group', 'aria-label': 'Matrix view' },
           viewBtn('grid', 'GRID', 'The matrix as a grid of crosspoints: inputs down, outputs across'),
           viewBtn('devices', 'DEVICES', 'The matrix as the devices wired to the Switchblade, with a cable for each patch'))),
@@ -1490,7 +1540,7 @@ export class App {
   private renderMatrix(): void {
     if (this.matrixSpec !== this.spec) this.layoutMatrix();
     const p = this.preset, off = this.spec.gainOffsetDb, ins = this.spec.ins, outs = this.spec.outs;
-    this.matrixTitle.textContent = `PRESET ${two(this.current + 1)} ${p.name.trim()}`;
+    this.matrixTitle.textContent = p.name.trim() || `PRESET ${two(this.current + 1)}`;
     this.renderLegend();
     const ed = this.ioEditing;
     for (let o = 0; o < Math.max(ins, outs); o++) {
@@ -1546,6 +1596,17 @@ export class App {
     this.renderPanel();
   }
 
+  /** What the devices panel is drawn from: the preset's cables, the jacks they use, the jacks' names. */
+  private panelParts() {
+    const p = this.preset, s = this.bank.setup, ins = this.spec.ins, outs = this.spec.outs;
+    const cables: PanelCable[] = p.patches().filter((x) => x.input < ins && x.output < outs && p.find(x.input, x.output) === x.slot);
+    // Only patches bring devices and jacks onto the panel: the crosspoint the LCD (or the grid) is on does not.
+    const used = { ins: new Set(cables.map((c) => c.input)), outs: new Set(cables.map((c) => c.output)), links: cables };
+    // The jack's name on the unit, or "IN 3" while it has none.
+    const jackName = (out: boolean, j: number) => (out ? s.outName(j) : s.inName(j)).trim() || `${out ? 'OUT' : 'IN'} ${j + 1}`;
+    return { ins, outs, cables, used, jackName };
+  }
+
   /** The DEVICES view: the same preset as the grid, one cable per crosspoint the grid shows. */
   private renderPanel(): void {
     const dev = this.view === 'devices';
@@ -1560,20 +1621,29 @@ export class App {
       : 'Click a gain to change it with DOWN / UP/DOIT (↓ / ↑); double-click ▼ ▲ to switch the controller, or to give a fixed gain a range';
     if (!dev) return;
     this.loadDevices();
-    const p = this.preset, s = this.bank.setup, off = this.spec.gainOffsetDb, ins = this.spec.ins, outs = this.spec.outs;
-    const cables: PanelCable[] = p.patches().filter((x) => x.input < ins && x.output < outs && p.find(x.input, x.output) === x.slot);
-    const used = { ins: new Set(cables.map((c) => c.input)), outs: new Set(cables.map((c) => c.output)) };
-    // The crosspoint on the LCD shows too, so it can be wired.
-    if (this.menu === 'patch') { used.ins.add(this.patchIn); used.outs.add(this.patchOut); }
+    const s = this.bank.setup, off = this.spec.gainOffsetDb;
+    const { ins, outs, cables, used, jackName } = this.panelParts();
     const jackLabel = (out: boolean, j: number) => {
       const n = (out ? s.outName(j) : s.inName(j)).trim();
       return `${out ? 'OUT' : 'IN'} ${j + 1}${n ? ` ${n}` : ''}`;
     };
+    const k = this.current;
     this.panel.render({
       ins, outs, cables,
-      devices: this.devices.placed(ins, outs, used, (out, j) => (out ? s.outName(j) : s.inName(j)).trim() || `${out ? 'OUT' : 'IN'} ${j + 1}`),
+      devices: this.devices.placed(k, ins, outs, used, jackName),
+      list: this.devices.devices.map((d) => {
+        const own = { toUnit: d.toUnit.filter((j) => j < ins), fromUnit: d.fromUnit.filter((j) => j < outs) };
+        return {
+          id: d.id, name: d.name, color: d.color ?? DEFAULT_DEVICE_COLOR,
+          jacks: [...own.fromUnit.map((j) => `OUT ${j + 1}`), ...own.toUnit.map((j) => `IN ${j + 1}`)].join(', '),
+          state: DeviceSet.uses({ ...d, ...own }, used) ? 'used' as const : this.devices.onPanel(k, d.id) ? 'on' as const : 'off' as const,
+        };
+      }),
       sel: this.menu === 'patch' ? { input: this.patchIn, output: this.patchOut } : null,
       jackLabel,
+      jackName,
+      unsent: (out, j) => this.nameUnsent(out, j),
+      finalOut: (o) => s.remoteAdjust(o),
       gain: (c) => gainText(c, off),
       allJacks: this.devices.allJacks,
       busy: this.menu === 'wait',

@@ -6,6 +6,15 @@
 
 type Picker = (options: unknown) => Promise<FileSystemFileHandle>;
 
+/** What a saved file is: its description in the Save dialog and its extension. */
+export interface FileKind {
+  description: string;
+  ext: string;
+  mime: string;
+}
+
+export const SYX: FileKind = { description: 'SysEx file', ext: '.syx', mime: 'application/octet-stream' };
+
 /** Last name loaded or saved under `key`, or '' if none. */
 export function lastSyxName(key: string): string {
   try {
@@ -23,13 +32,13 @@ export function rememberSyxName(key: string, name: string): void {
 }
 
 /**
- * Save `blob` under a name the user chooses. Chrome, Edge and Opera open the
+ * Save `blob` under a name the user chooses (a `kind` file: .syx unless told otherwise). Chrome, Edge and Opera open the
  * system Save dialog (name and folder); other browsers ask for a name and save
  * to the downloads folder. Offers the name last remembered under `key`, else
  * `fallback`; with `key` null it always offers `fallback` and remembers
  * nothing. Resolves to a status message, or null if the user cancelled.
  */
-export async function saveSyx(blob: Blob, key: string | null, fallback: string): Promise<string | null> {
+export async function saveSyx(blob: Blob, key: string | null, fallback: string, kind: FileKind = SYX): Promise<string | null> {
   const suggested = (key && lastSyxName(key)) || fallback;
   const picker = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
   if (picker) {
@@ -37,7 +46,7 @@ export async function saveSyx(blob: Blob, key: string | null, fallback: string):
     try {
       handle = await picker({
         suggestedName: suggested,
-        types: [{ description: 'SysEx file', accept: { 'application/octet-stream': ['.syx'] } }],
+        types: [{ description: kind.description, accept: { [kind.mime]: [kind.ext] } }],
       });
     } catch (e) {
       const name = (e as Error).name;
@@ -57,7 +66,7 @@ export async function saveSyx(blob: Blob, key: string | null, fallback: string):
   const typed = prompt('Save as:', suggested);
   if (typed === null) return null;
   let name = typed.trim().replace(/[\\/:*?"<>|]/g, '_') || suggested;
-  if (!/\.syx$/i.test(name)) name += '.syx';
+  if (!name.toLowerCase().endsWith(kind.ext)) name += kind.ext;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
