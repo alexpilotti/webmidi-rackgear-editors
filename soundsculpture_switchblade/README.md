@@ -46,8 +46,8 @@ Web MIDI with SysEx needs Chrome, Firefox, Edge or Opera, served from `localhost
    PLAY or REMOTE (manual p.18).
 3. Press **CONNECT** and pick the ports. Reloading the page later reconnects
    to the saved ports by itself.
-4. **FIND UNIT** polls MIDI channels 1–16, sets **CH** to the channel that
-   answers and asks the firmware revision (shown under MIDI). If the unit is
+4. **FIND UNIT** polls the channel set in **CH** first, then the other MIDI
+   channels from 1 to 16, sets **CH** to the first that answers and asks the firmware revision (shown under MIDI). If the unit is
    another model than the memory the editor holds (an 8B after loading a GL
    file, say), the editor switches to a blank memory of the unit's model. It
    asks first when the memory it holds isn't blank.

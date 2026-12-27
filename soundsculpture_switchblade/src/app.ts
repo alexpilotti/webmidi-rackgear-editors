@@ -679,10 +679,11 @@ export class App {
     this.statusEl.classList.remove('err');
   }
 
-  /** FIND UNIT: poll channels 1-16, keep the first that answers, ask its revision. */
+  /** FIND UNIT: poll the channel set in CH first, then the others from 1 to 16; keep the first that answers, ask its revision. */
   findUnit(): Promise<void> {
     return this.job('find', async () => {
-      for (let ch = 0; ch < 16; ch++) {
+      const order = [this.channel, ...Array.from({ length: 16 }, (_, ch) => ch).filter((ch) => ch !== this.channel)];
+      for (const ch of order) {
         this.step(`POLL CH ${two(ch + 1)}`);
         const code = await this.pollChannel(ch);
         if (code === null) continue;
