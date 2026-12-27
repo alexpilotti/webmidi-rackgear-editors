@@ -275,6 +275,7 @@ button { font: inherit; color: inherit; }
 .dv-dev .dv-box { fill: var(--lcd-bg); }
 .dv-shine { fill: rgba(255, 255, 255, 0.35); pointer-events: none; }
 .dv-dev.loose .dv-box { fill: #3a3c52; stroke: #5b5e80; stroke-dasharray: 4 3; }
+.dv-dev.loose.wired .dv-box { stroke-dasharray: none; }
 .dv-dev.loose .dv-shine { fill: rgba(255, 255, 255, 0.08); }
 .dv-dev.loose .dv-name { fill: #9a9fb8; font-style: italic; }
 .dv-port { cursor: crosshair; }

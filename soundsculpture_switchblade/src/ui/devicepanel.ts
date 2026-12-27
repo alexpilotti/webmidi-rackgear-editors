@@ -263,7 +263,9 @@ export class DevicePanel {
     // Devices.
     this.devG.replaceChildren();
     for (const d of st.devices) {
-      const g = s('g', { class: `dv-dev${d.loose ? ' loose' : ''}${!d.loose && d.color && isDark(d.color) ? ' dark' : ''}`, transform: `translate(${d.x} ${d.y})` });
+      // A jack no device owns: dashed while no cable uses it, solid once one does.
+      const wired = d.loose && st.cables.some((c) => d.toUnit.includes(c.input) || d.fromUnit.includes(c.output));
+      const g = s('g', { class: `dv-dev${d.loose ? ' loose' : ''}${wired ? ' wired' : ''}${!d.loose && d.color && isDark(d.color) ? ' dark' : ''}`, transform: `translate(${d.x} ${d.y})` });
       g.dataset.id = d.id;
       const name = s('text', { class: 'dv-name', x: 2, y: -4 });
       const box = s('rect', { class: 'dv-box', width: d.w, height: d.h, rx: 3 });

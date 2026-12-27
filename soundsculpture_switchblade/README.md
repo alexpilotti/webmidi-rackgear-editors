@@ -150,8 +150,8 @@ is the default, and the editor remembers the last view picked.
 - On the panel a device is a box with its inputs on the left and its outputs
   on the right, each labelled with the jack's name (or IN n / OUT n while
   the jack has none; FINAL OUT outputs have a red port; a * marks a name not written to
-  the unit yet). Drag a box to move it. Jacks no device owns show as dashed
-  one-jack boxes with the jack's name inside. **ALL JACKS** (on by default)
+  the unit yet). Drag a box to move it. Jacks no device owns show as
+  one-jack boxes with the jack's name inside, dashed until a cable uses them. **ALL JACKS** (on by default)
   shows all of them; turn it off to show only those the preset uses. To give one to a device, tick it in the device
   editor.
 - Wire a device output to a device input to patch them at 0 dB: drag from
