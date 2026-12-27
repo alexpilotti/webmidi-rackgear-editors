@@ -53,6 +53,7 @@ export function openDeviceDialog(root: HTMLElement, host: DeviceHost, id: string
         body.querySelector<HTMLInputElement>('.dv-dlg-name')?.select();
       }),
       btn('DELETE DEVICE', 'Delete this device: its jacks show on their own again. No patch changes.', () => {
+        if (!confirm(`Delete the device "${d.name.trim() || 'unnamed'}"? It goes from every preset's panel; its jacks show on their own again. No patch changes.`)) return;
         set.remove(d.id);
         cur = Math.max(0, Math.min(cur, set.devices.length - 1));
         host.devicesChanged();
