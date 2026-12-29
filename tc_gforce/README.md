@@ -123,8 +123,8 @@ up to a minute. The billboard shows the progress in percent.
 G-Force go to **Utility → MIDI to User Bank** and press **Enter** twice, so it
 waits for data. Then press **SEND BANK**. This replaces **all** User presets.
 A faulty transfer can leave the User bank empty, so keep the backup.
-Sending a full bank takes about 2½ minutes at the default **SEND GAP** of
-150 ms (SETTINGS…); keep the editor's tab in front meanwhile. If the G-Force
+Sending a full bank takes about 1½ minutes at the default **SEND GAP** of
+100 ms (SETTINGS…); keep the editor's tab in front meanwhile. If the G-Force
 shows MIDI TO MEM ERROR, or stays on WAIT… after the editor has finished,
 choose a longer gap and send again.
 
@@ -159,13 +159,18 @@ Everything has been tested against the dumps in `docs/samples/` (four User banks
 simulated unit. The G-Force has received banks from the editor (see 1 and 18).
 
 1. **Receiving a dump**: works on the user's unit with the editor handing
-   each block to MIDI only when it is due, 150 ms apart (SEND GAP in
-   SETTINGS…; 60–400 ms; a block takes about 44 ms at MIDI speed), over a
-   network MIDI session: a 952-block bank the unit had sent loaded. The first
+   each block to MIDI only when it is due (SEND GAP in SETTINGS…; 15–400 ms;
+   a block takes about 44 ms at MIDI speed), over a network MIDI session:
+   banks loaded at 150 and 60 ms. At 30 ms a bank loaded once but the send
+   sometimes fails, and at 15 ms it failed, so the unit needs time between
+   blocks; both are still offered, marked "may fail". The default is 100 ms, to leave some margin
+   for other interfaces. 30 ms is shorter than a block takes on a 5-pin MIDI
+   cable, so there the blocks would go out back to back; that is untested. The first
    sends, with every block queued at once 60 ms apart, failed: one ended in
    MIDI TO MEM ERROR (the unit then clears all User presets), one with the
-   unit waiting for blocks that never came. Shorter gaps and other MIDI
-   interfaces are untested. Keep the tab in front while sending: a background
+   unit waiting for blocks that never came. So what matters is handing each
+   block over when it is due, not the gap itself. Other MIDI interfaces are
+   untested. Keep the tab in front while sending: a background
    tab slows the send down.
 2. **SysEx ID**: the byte after `00 20 1F` is taken as the I/O Setup SysEx ID.
    Only ID 0 has been seen. Incoming dumps with another ID are ignored.

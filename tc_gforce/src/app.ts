@@ -33,8 +33,8 @@ const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
  * at MIDI speed). 60 ms lost blocks on the user's unit over a network MIDI session; the slower
  * default is a guess. Chosen in SETTINGS….
  */
-const SEND_GAPS = [60, 100, 150, 250, 400];
-const SEND_GAP_DEFAULT = 150;
+const SEND_GAPS = [15, 30, 60, 100, 150, 250, 400];
+const SEND_GAP_DEFAULT = 100;
 /** Give up on a dump when no block arrives for this long. */
 const BLOCK_TIMEOUT_MS = 3000;
 /**
@@ -1595,7 +1595,7 @@ export class App {
 
   private buildSendGapCtl(): HTMLElement {
     this.sendGapSel = h('select', { 'aria-label': 'Send gap', title: 'Time between the blocks of SEND BANK. If the G-Force stops with MIDI TO MEM ERROR or waits for more data, choose a longer gap.' });
-    for (const g of SEND_GAPS) this.sendGapSel.append(h('option', { value: String(g), text: `${g} ms${g === SEND_GAP_DEFAULT ? ' (default)' : ''}` }));
+    for (const g of SEND_GAPS) this.sendGapSel.append(h('option', { value: String(g), text: `${g} ms${g === SEND_GAP_DEFAULT ? ' (default)' : g < 60 ? ' (may fail)' : ''}` }));
     this.sendGapSel.value = String(this.sendGap);
     this.sendGapSel.addEventListener('change', () => { this.sendGap = Number(this.sendGapSel.value); this.saveSettings(); });
     return this.sendGapSel;

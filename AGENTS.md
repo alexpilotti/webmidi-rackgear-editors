@@ -65,7 +65,7 @@ Rules for all apps:
 - **No hardware tests yet.** Everything has been tested against simulated
   units, not hardware (the JMP-1, G-Force, MP-1 and Switchblade tests do use dumps
   recorded from real units, Switchblade `0A` writes work on the user's
-  8B, and a G-Force User bank sent 150 ms per block loads on the user's
+  8B, and a G-Force User bank sent one block at a time, 60–150 ms apart, loads on the user's
   unit). Don't claim other hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values, nor in the
