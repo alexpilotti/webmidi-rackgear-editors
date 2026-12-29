@@ -186,9 +186,12 @@ simulated unit. The G-Force has received banks from the editor (see 1 and 18).
 7. **Names**: any printable ASCII character is accepted. The G-Force letterbox
    may offer fewer characters.
 8. **Preset recall**: confirmed on a real unit with Mapping mode External and
-   Bank size 100, with both Coarse and Fine, for ROM and User presets. Other
-   Bank sizes and card banks are untested: other sizes assume the unit
-   computes bank × size + program and reads it as the table position.
+   Bank size 100, with both Coarse and Fine, for ROM and User presets, and
+   with Bank sizes 128, 99 and 10 for ROM (including those above 128, in the
+   second bank), User and card presets: the unit computes bank × size +
+   program and reads it as the table position, as the editor assumes. Card
+   banks at Bank size 100 are untested. Sizes below 8 can't reach every
+   preset (the bank would pass 127); the editor says so instead of sending.
 9. **Tempo**: the unit takes every pitch-bend message on its TEMPO source as
    a tap (seen on a real unit: extra messages 5–30 ms apart gave 300 BPM). Two
    taps are sent per tempo, exactly 60000 ÷ BPM ms apart. The unit's reading
