@@ -307,8 +307,17 @@ named "90" by mistake):
    before the blocks after it, and no wire across it. No ROM or card preset has an empty
    column before a used one.
 
-Not tested yet: whether a pipe alone in a column closes the gap, and whether
-the unit sends these grids back unchanged.
+   A pipe put in the empty column on the unit (CPR, pipe at C2R1, REV)
+   brings the sound back: a pipe alone in a column carries the signal, and
+   VALUE on the unit's Routing display offers the pipe on an empty cell.
+
+9. **The unit sends editor-made grids back unchanged.** After the pipe went
+   into 92 on the unit and 92 was stored, the bank was received again
+   (`samples/gforce-routing-3-back.syx`; what was sent is
+   `samples/gforce-routing-3-sent.syx`). Every slot, the flags and the magic
+   came back byte for byte as sent, except User 92's `0x2C` (C2R1) 0 → 1:
+   inserting a pipe writes only its cell (a pipe has no state byte), and
+   this store left the leftover bytes alone.
 
 ## Open questions
 

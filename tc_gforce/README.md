@@ -155,8 +155,8 @@ the keys type the name instead (see STORE above).
 
 ## Assumptions to verify on hardware
 
-Everything has been tested against the dumps in `docs/samples/` (four User banks A–D; all 225 ROM presets copied to the User bank in three dumps, which check the ROM names, routings and modifier links; and routings built on the unit, `gforce-routing-1.syx` and `-2.syx`) and a
-simulated unit, not against the G-Force receiving data.
+Everything has been tested against the dumps in `docs/samples/` (four User banks A–D; all 225 ROM presets copied to the User bank in three dumps, which check the ROM names, routings and modifier links; routings built on the unit, `gforce-routing-1.syx` and `-2.syx`; and a bank made in the editor, sent to the unit and received back, `gforce-routing-3-sent.syx` and `-back.syx`) and a
+simulated unit. The G-Force has received banks from the editor (see 1 and 18).
 
 1. **Receiving a dump**: works on the user's unit with the editor handing
    each block to MIDI only when it is due, 150 ms apart (SEND GAP in
@@ -173,8 +173,12 @@ simulated unit, not against the G-Force receiving data.
    block index as wrapping at 128. Both are only seen with small values.
 4. **Preset number**: bytes 0–1 of a record are taken as 224 + the User
    number. STORE writes that number when it copies a preset to another slot.
+   A bank with User 91–93 copied this way loaded on the unit, recalled and
+   came back unchanged, including 92 after the unit stored it again
+   (routing-3); a copy to a slot with other numbers is untested.
 5. **Stored flags**: the 100 bytes after the magic are taken as "slot stored"
-   flags. STORE sets the flag to 1 and CLEAR sets it to 0.
+   flags. STORE sets the flag to 1 and CLEAR sets it to 0. The flags the
+   editor set came back unchanged (routing-3); CLEAR on the unit is untested.
 6. **DECAY TIME**: the byte at record offset `0x253` is DECAY TIME in 0.1 s
    steps, assumed in the range 0.1–20 s. It was found on the "Mono Reverb"
    preset. Presets with another reverb algorithm or routing may use another
@@ -295,11 +299,15 @@ simulated unit, not against the G-Force receiving data.
    - a pipeline beside the Reverb (drawn as a parallel path to OUT): a
      shorter reverb, as the dry path mixes in.
 
-   Still unknown: whether a pipeline in an otherwise empty column closes the
-   gap (the editor draws it as a wire through), whether the unit's
-   VALUE wheel offers the pipeline (the editor does, since ROM presets use
-   it), and whether the bytes come back unchanged when the unit sends the
-   bank.
+   A pipeline put in the empty column on the unit (CPR, pipe, REV) brings
+   the sound back: a pipe alone in a column carries the signal across, as
+   the editor draws it. The unit's VALUE wheel offers the pipeline on an
+   empty cell, as the editor's does.
+
+   The bank came back from the unit byte for byte as sent
+   (`gforce-routing-3-sent.syx` → `-back.syx`), except the pipe stored on
+   the unit in 92: one byte, the cell, which is what the editor writes for
+   the same edit. Routing edits are confirmed on the unit.
 
 Bytes the editor doesn't understand are kept exactly as received. A received
 bank that is sent back unedited is byte-identical.

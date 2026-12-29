@@ -368,6 +368,23 @@ test('inserting, removing or replacing a block changes only the grid and state b
   for (const [n, mine, unit] of cases) eq(changed(mine, unit), '', `User ${n}:`);
 });
 
+test('routing-3: a bank made in the editor comes back from the unit as sent, plus one pipe stored on the unit', () => {
+  // User 90 = ROM 1, 91–93 = routings made in the editor (CPR→REV→DLY, CPR gap REV, CPR→REV ∥ pipe).
+  // The unit loaded it; then on the unit a pipe went into 92's empty column C2R1 and 92 was stored.
+  const sent = romDump('gforce-routing-3-sent.syx'), back = romDump('gforce-routing-3-back.syx');
+  eq(Array.from(back.flags), Array.from(sent.flags));
+  for (let s = 0; s < 100; s++) {
+    if (s === 91) continue;
+    same(back.preset(s).data, sent.preset(s).data, `User ${s + 1}`);
+  }
+  const diff: number[] = [];
+  for (let k = 0; k < RECORD_SIZE; k++) if (back.preset(91).byte(k) !== sent.preset(91).byte(k)) diff.push(k);
+  eq(diff, [0x2c]); // only the cell: a pipe has no state byte, and this store touched no leftover byte
+  const p = sent.preset(91).clone();
+  p.setCell(1, 0, 1); // PIPE
+  same(p.data, back.preset(91).data, 'the editor writes the same pipe');
+});
+
 test('setCell refuses a block twice; cellChoices offers only blocks not in the grid', () => {
   const p = romPreset(1).clone(); // CPR | REV
   throws(() => p.setCell(3, 0, 11), /already in the routing/);
