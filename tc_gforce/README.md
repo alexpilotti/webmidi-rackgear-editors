@@ -202,6 +202,10 @@ These were guesses at first and are now confirmed on the user's unit.
   the Store page. Every ROM and G-Card name fits. Other characters are
   dropped when typed, pasted or entered by double-click, with a message.
   Received names are kept as they are.
+- **Stored flags**: the 100 bytes after the magic are "slot stored" flags.
+  STORE sets the flag to 1 and CLEAR sets it to 0. The flags the editor set
+  came back unchanged (routing-3), and a User preset cleared in the editor
+  (89) was cleared on the unit after SEND BANK and came back empty.
 
 ## Assumptions to verify on hardware
 
@@ -231,27 +235,24 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    A bank with User 91–93 copied this way loaded on the unit, recalled and
    came back unchanged, including 92 after the unit stored it again
    (routing-3); a copy to a slot with other numbers is untested.
-5. **Stored flags**: the 100 bytes after the magic are taken as "slot stored"
-   flags. STORE sets the flag to 1 and CLEAR sets it to 0. The flags the
-   editor set came back unchanged (routing-3); CLEAR on the unit is untested.
-6. **DECAY TIME**: the byte at record offset `0x253` is DECAY TIME in 0.1 s
+5. **DECAY TIME**: the byte at record offset `0x253` is DECAY TIME in 0.1 s
    steps, assumed in the range 0.1–20 s. It was found on the "Mono Reverb"
    preset. Presets with another reverb algorithm or routing may use another
    offset.
-7. **Tempo**: the unit takes every pitch-bend message on its TEMPO source as
+6. **Tempo**: the unit takes every pitch-bend message on its TEMPO source as
    a tap (seen on a real unit: extra messages 5–30 ms apart gave 300 BPM). Two
    taps are sent per tempo, exactly 60000 ÷ BPM ms apart. The unit's reading
    can be off by about 1 BPM (seen: 200 BPM showed 199). Shortening the gap
    by 1 ms overshot to 204, so its tap timer is coarse; no correction is
    applied.
-8. **Panel look**: the colours and the Recall and parameter screens follow
+7. **Panel look**: the colours and the Recall and parameter screens follow
    photos of a real unit (yellow-green LCD, red billboard LEDs and key LEDs,
    green meters). The LCD resolution (240 × 100 dots here), the fonts and the
    Utility and Routing screens are approximations; the Store page follows a
    photo of the unit's. The SELECT grid's
    fixed block places come from one photo (ROM 7: CPR FIL / PIT / REV) and
    the block-code order; PAN, DLY, DRV and CHO's places are inferred.
-9. **Routing and sub-algorithms**: found by comparing ROM 1–225
+8. **Routing and sub-algorithms**: found by comparing ROM 1–225
    (`docs/samples/gforce-rom-*.syx`, all 225 presets) with the
    manual's preset list, not by single-change dumps (see "Record map from ROM
    1–225" in `docs/SYSEX_FORMAT.md`). The grid at `0x28` (8 columns × 4 rows,
@@ -264,12 +265,12 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    follow the manual's order. Every other name is a guess from the preset
    descriptions and is shown with a trailing `?` (for example `DETUNE?`). An
    unknown value shows as `SUB n`.
-10. **Compressor parameters**: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN LEVEL
+9. **Compressor parameters**: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN LEVEL
    and OUT LEVEL match photos of ROM 203's Edit page, but only Ratio step 12 (16:1) is seen;
    the other steps follow the usual TC series and show with a `?`. The
    editing ranges (Threshold, In and Out Level −40 … 0 dB, Release 0 … 100
    dB/s) are not in the manual.
-11. **GLOBAL parameters**: every effect block keeps Mix Level, In Level, Out
+10. **GLOBAL parameters**: every effect block keeps Mix Level, In Level, Out
    Level and Mute Mode right after its sub-algorithm byte. Photos confirm
    Filters Mix (ROM 7), Compressor In and Out Level (ROM 203) and all four
    in the Reverb (ROM 1); for the
@@ -280,7 +281,7 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    out Mix for the Compressor (its page has none) and Out Level for Pan+Trem
    and Chorus (always 0). The level ranges (−40 … 0 dB) are not in the
    manual.
-12. **Single-step edits**: `docs/samples/gforce-edit-parameters-1.syx` is ROM 1–3 with
+11. **Single-step edits**: `docs/samples/gforce-edit-parameters-1.syx` is ROM 1–3 with
    every parameter moved one step and photographed, so each changed byte is
    one parameter. The Noise Gate, the One-tap Delay's Time, Feedback and Pan,
    the Advanced Chorus's Depth, Delay, Golden Ratio, Phase Reverse, Curve and
@@ -297,7 +298,7 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    16-bit values (Delay Time, Pitch) are stored high byte first: that
    reading gives the One-tap's 0–1480 ms and the Pitch's ±1200 cents across
    all presets, and photos of ROM 3 and ROM 11 match it.
-13. **Photos of single presets**: later Edit
+12. **Photos of single presets**: later Edit
    pages were read from photos of ROM and G-Card presets against their
    dumps. Card 1-76 placed the Phaser (Speed, Tempo, Depth, Order), the
    Advanced Tremolo's Curve, Fixed 2 Voice and the Stereo Delay, and showed
@@ -323,17 +324,17 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    kHz, as predicted). Guesses: Key/Scale/Mode bytes
    (all 0 on the photo; card 1-36 "E Dorian" fits Key 4, Scale 1), the
    scale names after Ionian (mode order) and Voice values other than 8.
-14. **■ on linked parameters**: as on the unit, the Edit page puts ■ before
+13. **■ on linked parameters**: as on the unit, the Edit page puts ■ before
    a value that a modifier link moves (photos of cards 2-1, 2-12, 2-40, 2-89,
    ROMs 66, 157, 176). Only parameters whose link ID is known get it: every
    block's Mix, In and Out Level, One-tap PAN (5416), Phaser SPEED/DEPTH,
    Resonance LOCUT/HICUT FR. and Formant AGE/SEX/RESONANCE. 5416 also
    appears in Stereo, Dual and Quad-tap presets, where it may mean another
    parameter.
-15. **Dual Two-tap**: cards 2-45 and ROM 157 place both DELAY LINE pages
+14. **Dual Two-tap**: cards 2-45 and ROM 157 place both DELAY LINE pages
    (Time 1/2, Tempo 1/2, Feedback 1), line by line; Feedback 2 and the
    rest of each line aren't placed yet.
-16. **Storing a factory preset**: STORE after a ROM or card recall starts on
+15. **Storing a factory preset**: STORE after a ROM or card recall starts on
    the first empty User slot. One photo shows the unit doing that (ROM 17 →
    USER 1 ◂EMPTY▸, with User 1 empty); whether it picks the first empty slot
    or something else, such as the last slot stored, is a guess.
