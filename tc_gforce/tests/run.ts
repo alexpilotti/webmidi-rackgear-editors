@@ -8,7 +8,7 @@ import { BLOCK_LEN, codecFromInstance, joinMessages, splitSysex } from '../src/c
 import { ROM_BLOCKS, ROM_NAMES } from '../src/rom.ts';
 import { ClockMeter } from '../src/clock.ts';
 import { GCARD_BLOCKS, GCARD_NAMES } from '../src/gcard.ts';
-import { Bank, BLOCK_AT, BLOCKS, bankProgram, paramApplies, paramAt, paramsFor, recallBankProgram, romIndex, cardIndex, HEADER_SIZE, ROUTED, routedBlock, ROUTING_COLS, ROUTING_ROWS, userIndex, NAME_LEN, PARAMS, PARAMS_AT, Preset, RECORD_SIZE, SLOTS } from '../src/model.ts';
+import { Bank, cleanName, factoryPresets, NAME_AT, USER_NUMBER_BASE, BLOCK_AT, BLOCKS, bankProgram, paramApplies, paramAt, paramsFor, recallBankProgram, romIndex, cardIndex, HEADER_SIZE, ROUTED, routedBlock, ROUTING_COLS, ROUTING_ROWS, userIndex, NAME_LEN, PARAMS, PARAMS_AT, Preset, RECORD_SIZE, SLOTS } from '../src/model.ts';
 
 let failures = 0;
 const test = (name: string, fn: () => void) => {
@@ -383,6 +383,35 @@ test('routing-3: a bank made in the editor comes back from the unit as sent, plu
   const p = sent.preset(91).clone();
   p.setCell(1, 0, 1); // PIPE
   same(p.data, back.preset(91).data, 'the editor writes the same pipe');
+});
+
+test('factory presets: 225 ROM and 245 G-Card presets, as the app loads them, store into a User slot', () => {
+  const rom = factoryPresets([romBank, romBank2, romBank3], ROM_NAMES.length);
+  eq(rom.length, 225);
+  rom.forEach((p, i) => eq(p.name.trimEnd(), ROM_NAMES[i], `ROM ${i + 1}`));
+  GCARD_NAMES.forEach((names, b) => {
+    const card = factoryPresets([romDump(`gforce-g-card-${b + 1}.syx`)], names.length);
+    eq(card.length, names.length);
+    card.forEach((p, i) => eq(p.name.trimEnd(), names[i], `card ${b + 1}-${i + 1}`));
+  });
+  // STORE of ROM 17 into an empty User 1: the record as the unit holds it, with User 1's number.
+  const bank = new Bank();
+  bank.store(0, rom[16]);
+  const q = bank.preset(0);
+  eq(q.number, USER_NUMBER_BASE + 1);
+  eq(Array.from(q.data.slice(NAME_AT)), Array.from(rom[16].data.slice(NAME_AT)));
+  eq(bank.used(0), true);
+});
+
+test('names: only the letterbox characters, which every ROM and card name fits', () => {
+  eq(cleanName('Big/Room: Hall.v2!'), 'BigRoom Hallv2');
+  eq(cleanName('Lead +12 - Wet'), 'Lead +12 - Wet');
+  eq(cleanName('àbc_é~'), 'bc');
+  eq(cleanName('A'.repeat(30)).length, NAME_LEN);
+  for (const n of [...ROM_NAMES, ...GCARD_NAMES.flat()]) eq(cleanName(n), n.slice(0, NAME_LEN), n);
+  const p = romPreset(1).clone();
+  p.name = 'Fat/Lead';
+  eq(p.name.trimEnd(), 'FatLead');
 });
 
 test('setCell refuses a block twice; cellChoices offers only blocks not in the grid', () => {

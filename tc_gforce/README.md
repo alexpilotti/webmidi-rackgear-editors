@@ -104,7 +104,13 @@ the editor converts it.
 in any bank recalls it on the G-Force.
 - **USER**: the presets from the dump, which you can edit.
 - **ROM**: the 225 factory presets, with names from the manual's preset list
-  (`src/rom.ts`). They are read-only: the dump doesn't carry them.
+  (`src/rom.ts`). The editor holds their full settings, from dumps of a real
+  unit with each one copied to the User bank (`docs/samples/gforce-rom-*.syx`,
+  loaded by `src/factory.ts`). Clicking one also loads it into the editor:
+  its Effects and Edit pages show it (labelled ROM n), you can edit it, and
+  **STORE** copies it into a User slot, starting on the first empty one, as
+  on the unit. That is how to make a User preset from a factory one. The ROM
+  itself never changes.
 - **CARD 1–6**: presets 1–100 (card bank 6: 1–99), by number only. The
   editor can't read what is on the card. Card presets need Fine or Coarse
   bank select.
@@ -113,7 +119,10 @@ in any bank recalls it on the G-Force.
   manual (`src/gcard.ts`), and CARD 4–6 are hidden. The names are spelled
   as the unit stores them, and the Recall page's SELECT grid shows each
   preset's blocks, from dumps of the three card banks
-  (`docs/samples/gforce-g-card-*.syx`). The setting is kept.
+  (`docs/samples/gforce-g-card-*.syx`). As with ROM presets, the editor holds
+  their full settings: clicking one loads it into the editor (labelled
+  C1-076 and so on), and STORE copies it into a User slot. The setting is
+  kept.
 
 **Getting the bank:** press **RECEIVE BANK**, then on the G-Force go to
 **Utility → User Bank to MIDI** and press **Enter** twice. A full bank can take
@@ -133,7 +142,7 @@ choose a longer gap and send again.
 | Control | What it does |
 |---|---|
 | RECALL | as on the unit (manual p.17): PARAMETER moves the cursor between SELECT, BANK and PRESET (its label is inverted); VALUE changes that field (BANK switches ROM / USER / CARD 1–6, PRESET previews); ENTER recalls on the G-Force (a User preset is also loaded into the edit buffer). The SELECT grid shows ALL and the blocks the preset uses, at the unit's fixed places (CPR FIL / PAN PIT DLY / DRV CHO REV): from the data for User presets, from the ROM dumps for ROM presets (all 225), blank for card presets. SELECT stays on ALL: partial recall is on the unit only. The red billboard keeps the number of the preset recalled until ENTER recalls another, as on the unit. Option: tick **RECALL WITHOUT ENTER** in SETTINGS… and VALUE (wheel or ↑/↓) recalls each preset at once |
-| STORE | the Store page, drawn like the unit's: the STORE / DELETE tabs, ▶USER nn (◂EMPTY▸ for an empty slot), the name and the letterbox. As on the unit, PARAMETER moves ▶ between the preset number and the name. On the number, VALUE chooses the target slot and ENTER stores the edit buffer there (asking before it replaces a stored preset). On the name, VALUE moves through the letterbox and ENTER writes the letter at the underlined character (CAP switches lower case, INS inserts a space, DEL deletes, ◄ ► move along the name); DONE stores with the new name. The computer keyboard works too: type to replace the name (or press ← → or Tab to move to the name and edit it; typed characters are inserted), ← → move along the name, Backspace (the Mac delete key) and Delete work like DEL (delete the character at the cursor), Home / End jump, Enter stores. Copy, cut and paste (⌘C / ⌘X / ⌘V, or Ctrl) work on the name: copy takes the whole name, cut empties it, paste replaces the name from the number field or inserts at the cursor on the name, keeping only the characters a name can hold |
+| STORE | the Store page, drawn like the unit's: the STORE / DELETE tabs, ▶USER nn (◂EMPTY▸ for an empty slot), the name and the letterbox. As on the unit, PARAMETER moves ▶ between the preset number and the name. On the number, VALUE chooses the target slot and ENTER stores the edit buffer there (asking before it replaces a stored preset). On the name, VALUE moves through the letterbox and ENTER writes the letter at the underlined character (CAP switches lower case, INS inserts a space, DEL deletes, ◄ ► move along the name); DONE stores with the new name. The computer keyboard works too: type to replace the name (or press ← → or Tab to move to the name and edit it; typed characters are inserted), ← → move along the name, Backspace (the Mac delete key) and Delete work like DEL (delete the character at the cursor), Home / End jump, Enter stores. Copy, cut and paste (⌘C / ⌘X / ⌘V, or Ctrl) work on the name: copy takes the whole name, cut empties it, paste replaces the name from the number field or inserts at the cursor on the name, keeping only the characters a name can hold. Names hold only what the letterbox offers (A–Z, a–z, 0–9, space, `-`, `+`); other characters are refused with NAMES: A-Z 0-9 SPACE - + ONLY |
 | EFFECTS | the Effects display, drawn like the unit's: "Eff." with the MIX / EDIT / ROUTING / LAYOUT tabs, the In and OUT bars and the edited User preset's block diagram (CPR, FIL, PAN, PIT, DLY, DRV, CHO, REV boxes, as named on the unit, wired through the 8 × 4 routing grid). ◄ ► switch EDIT and ROUTING (MIX and LAYOUT are on the unit only). On EDIT, PARAMETER moves the cursor from block to block; on ROUTING, over every cell. ENTER on a block opens its Edit page, laid out like the unit's: the title (e.g. REVERB - ADVANCED), the decoded parameters under the unit's section headings (for the Advanced Reverb: MASTER SECTION, ROOM SETTINGS, DECAY SETTINGS, GLOBAL), and a bar with the value under it. PARAMETER moves through the parameters, VALUE changes them, and EXIT goes back to the diagram. A block with nothing decoded yet opens on its raw bytes (PRESET DATA - RAW). On ROUTING, as on the unit, every empty cell is marked with four corner brackets, VALUE dials the cell under the cursor (empty, pipeline, or a block not already in the grid; drawn with a dotted frame until set) and ENTER sets it; a block key inserts that block at the cursor. A block's settings are kept when it is inserted, as on the unit. An empty column between blocks breaks the chain and mutes the preset on the unit; it is drawn as the unit draws it, with no wire across it. STORE and send the bank as for any edit |
 | GATE … REVERB | step through that block's decoded parameters: its own first, then GLOBAL (MIX LEVEL, IN LEVEL, OUT LEVEL where the block has them, MUTE MODE). GATE: MODE, THRESHOLD, MAX DAMPING, REL.RATE, LEVEL. COMPRESS: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN and OUT LEVEL. Some depend on the sub-algorithm and appear only there: DELAY One-tap TIME, TEMPO, FEEDBACK, PAN, LOCUT, HICUT; PITCH Fixed 1 Voice PITCH; PAN+TREM Simple Tremolo and Simple Panner SPEED, TEMPO (and the Tremolo's DEPTH); DELAY Dual LINE 1/2 TIME and TEMPO; PITCH Dual Detune VOICE1/2 DELAY; CHORUS Classic and Advanced SPEED, TEMPO, DEPTH, and Advanced's DELAY, GOLDEN RATIO, PHASE REVERSE, CURVE, PHASE; COMPRESS KNEE MODE and RELEASE only in Advanced; REVERB Advanced: all fifteen of its page (ROOM TYPE … DIFFUSE, with DECAY TIME). |
 | I/O SETUP | MIDI, CONTROL and AUDIO pages (◄ ►), as on the unit. The MIDI page shows and edits the editor's settings (Basic channel, Program change, Bank selection, Bank size, SysEx ID), which must match the unit's; Mapping mode must be External on the unit. CONTROL and AUDIO are listed but set on the unit only |
@@ -188,8 +197,11 @@ simulated unit. The G-Force has received banks from the editor (see 1 and 18).
    steps, assumed in the range 0.1–20 s. It was found on the "Mono Reverb"
    preset. Presets with another reverb algorithm or routing may use another
    offset.
-7. **Names**: any printable ASCII character is accepted. The G-Force letterbox
-   may offer fewer characters.
+7. **Names**: only the characters of the unit's letterbox are accepted: A–Z,
+   0–9, space, `-` and `+`, and lowercase (its CAP key), as photographed on
+   the Store page. Every ROM and G-Card name fits. Other characters are
+   dropped when typed, pasted or entered by double-click, with a message.
+   Received names are kept as they are.
 8. **Preset recall**: confirmed on a real unit with Mapping mode External and
    Bank size 100, with both Coarse and Fine, for ROM and User presets, and
    with Bank sizes 128, 99 and 10 for ROM (including those above 128, in the
@@ -316,6 +328,10 @@ simulated unit. The G-Force has received banks from the editor (see 1 and 18).
    (`gforce-routing-3-sent.syx` → `-back.syx`), except the pipe stored on
    the unit in 92: one byte, the cell, which is what the editor writes for
    the same edit. Routing edits are confirmed on the unit.
+19. **Storing a factory preset**: STORE after a ROM or card recall starts on
+   the first empty User slot. One photo shows the unit doing that (ROM 17 →
+   USER 1 ◂EMPTY▸, with User 1 empty); whether it picks the first empty slot
+   or something else, such as the last slot stored, is a guess.
 
 Bytes the editor doesn't understand are kept exactly as received. A received
 bank that is sent back unedited is byte-identical.

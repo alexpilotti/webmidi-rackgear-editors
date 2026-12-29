@@ -541,8 +541,15 @@ export function paramsFor(preset: Preset, block: BlockId): ParamDef[] {
   return PARAMS.filter((p) => p.block === block && paramApplies(p, preset));
 }
 
+/**
+ * Characters a name can hold: those of the unit's letterbox (A–Z, 0–9, space, - and +), with
+ * lowercase through its CAP key. Every ROM and G-Card name fits.
+ */
+export const NAME_CHAR = /^[A-Za-z0-9 +-]$/;
+
+/** Drop the characters the unit's letterbox can't enter, and cut to 20. */
 export function cleanName(s: string): string {
-  return s.replace(/[^\x20-\x7e]/g, '').slice(0, NAME_LEN);
+  return [...s].filter((c) => NAME_CHAR.test(c)).join('').slice(0, NAME_LEN);
 }
 
 // ---------------------------------------------------------------------------
@@ -804,4 +811,14 @@ export function bankProgram(index: number, bankSize: number): { bank: number; pr
 export function recallBankProgram(index: number, bankSize: number): { bank: number; program: number } | null {
   const r = bankProgram(index, bankSize);
   return r.bank > MAX_BANK ? null : r;
+}
+
+/**
+ * The factory presets in dumps where each was copied into the User bank, slots 1, 2 … of each
+ * dump in turn (docs/samples/gforce-rom-*.syx, gforce-g-card-*.syx), `count` in all.
+ */
+export function factoryPresets(banks: Bank[], count: number): Preset[] {
+  const out: Preset[] = [];
+  for (const b of banks) for (let i = 0; i < 100 && out.length < count; i++) out.push(b.preset(i));
+  return out;
 }

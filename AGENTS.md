@@ -217,6 +217,7 @@ User docs are in `tc_gforce/README.md`.
 | `src/rom.ts` | Names of the 225 ROM presets, from the manual's preset list |
 | `src/gcard.ts` | Names of the 245 G-Card presets (card banks 1–3), from the G-Card manual's preset table, spelled as the unit stores them, and their blocks, from `docs/samples/gforce-g-card-*.syx` |
 | `docs/388-tcelectronicGForceBrochure.pdf` | G-Card manual (software 1.13 changes, preset list); `pdftotext -layout` works |
+| `src/factory.ts` | Loads the 225 ROM and 245 G-Card presets from `docs/samples/gforce-rom-*.syx` and `gforce-g-card-*.syx` (bundled as assets), so a recalled factory preset fills the edit buffer and STORE copies it into a User slot |
 | `src/clock.ts` | `ClockMeter`: tempo from incoming MIDI clock, for FOLLOW MIDI CLOCK |
 | `docs/G-Force_Manual_EN.pdf` | TC owner's manual (a ManualsLib copy); has text, so `pdftotext` works. Page numbers here are the printed ones (PDF page = printed + 2): front panel pp.8–9; Recall p.17; MIDI setup and bank select pp.21–22; the blocks pp.33–51; MIDI implementation chart p.55; preset list pp.57–61 |
 | `docs/SYSEX_FORMAT.md` | The dump format, as recovered from real dumps |

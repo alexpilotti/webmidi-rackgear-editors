@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { joinMessages, splitSysex, type Codec } from './codec.ts';
+import { loadFactory, type Factory } from './factory.ts';
 import { GfMidi } from './midi.ts';
 import { ClockMeter } from './clock.ts';
 import {
-  recallBankProgram, CARD_BANKS, MAX_BANK, cardIndex, romIndex, userIndex, Bank, BLOCKS, cleanName, NAME_LEN, paramAt, paramsFor, PARAMS_AT, Preset, RECORD_SIZE, SLOTS,
+  recallBankProgram, CARD_BANKS, MAX_BANK, cardIndex, romIndex, userIndex, Bank, BLOCKS, cleanName, NAME_CHAR, NAME_LEN, paramAt, paramsFor, PARAMS_AT, Preset, RECORD_SIZE, SLOTS,
   PIPE, ROUTED, ROUTING_AT, ROUTING_COLS, ROUTING_ROWS, routedBlock, type BlockId, type ParamDef,
 } from './model.ts';
 import { Billboard, GraphicLcd, h, Knob, NumberField, PanelKey } from './ui/components.ts';
@@ -33,6 +34,8 @@ const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
  * at MIDI speed). 60 ms lost blocks on the user's unit over a network MIDI session; the slower
  * default is a guess. Chosen in SETTINGS….
  */
+/** Shown when a typed, pasted or prompted name loses characters the unit's letterbox can't enter. */
+const NAME_CHARS_NOTE = 'NAMES: A-Z 0-9 SPACE - + ONLY';
 const SEND_GAPS = [15, 30, 60, 100, 150, 250, 400];
 const SEND_GAP_DEFAULT = 100;
 /** Give up on a dump when no block arrives for this long. */
@@ -127,6 +130,10 @@ export class App {
   view = USER;
   /** Last preset selected in the list or recalled (kept across reloads). */
   unitSel: { bank: number; n: number } | null = null;
+  /** The factory presets (ROM and G-Card), once loaded. */
+  private factory: Factory | null = null;
+  /** The edit buffer holds this ROM or card preset (recalled from its list), not User `current`. */
+  editFrom: { bank: number; n: number } | null = null;
   storeTarget = 0;
   /** Store page: the field PARAMETER is on (0 = number, 1 = name), the name being typed, its cursor, the letterbox cell, CAP. */
   storeField = 0;
@@ -217,6 +224,15 @@ export class App {
     this.wireKeyboard();
     this.startTempoBlink();
     void this.autoConnect();
+    loadFactory(codec).then((f) => {
+      this.factory = f;
+      // A ROM or card preset that was being edited when the page closed.
+      if (this.editFrom && !this.factoryPreset(this.editFrom.bank, this.editFrom.n)) this.editFrom = null;
+      this.render();
+    }).catch((e: Error) => {
+      this.editFrom = null;
+      this.log(`Factory presets not loaded (${e.message}): ROM and card presets can only be recalled.`);
+    });
     window.addEventListener('pagehide', () => this.persist());
     this.render();
   }
@@ -224,8 +240,37 @@ export class App {
   // =========================================================================
   // Model helpers
 
+  /** The edit buffer differs from what it was loaded from (User `current`, or the ROM / card preset). */
   get editDirty(): boolean {
+    if (this.editFrom) {
+      const f = this.factoryPreset(this.editFrom.bank, this.editFrom.n);
+      return !!f && !this.edit.equals(f);
+    }
     return !this.edit.equals(this.bank.preset(this.current));
+  }
+
+  /** User `current` has edits that are not stored. */
+  get userDirty(): boolean {
+    return !this.editFrom && this.editDirty;
+  }
+
+  /** The edit buffer holds a preset: a ROM or card one, a stored User one, or new edits. */
+  get hasEdit(): boolean {
+    return !!this.editFrom || this.bank.used(this.current) || this.editDirty;
+  }
+
+  /** ROM preset n, or G-Card bank b − 1 preset n (0-based), when the factory presets are loaded. */
+  factoryPreset(b: number, n: number): Preset | null {
+    if (!this.factory) return null;
+    if (b === ROM) return this.factory.rom[n] ?? null;
+    return gcard ? this.factory.card[b - 2]?.[n] ?? null : null;
+  }
+
+  /** What the edit buffer holds, for labels: U090, ROM 17 or C1-076. */
+  editLabel(): string {
+    const f = this.editFrom;
+    if (!f) return `U${pad3(this.current + 1)}`;
+    return f.bank === ROM ? `ROM ${f.n + 1}` : `C${f.bank - 1}-${pad3(f.n + 1)}`;
   }
 
   slotUnsent(i: number): boolean {
@@ -242,6 +287,7 @@ export class App {
   }
 
   private loadEdit(): void {
+    this.editFrom = null;
     this.edit = this.bank.preset(this.current);
     this.routeChoice = null;
   }
@@ -273,7 +319,7 @@ export class App {
         else this.storeLetter = (this.storeLetter + step + LETTERBOX.length * 10) % LETTERBOX.length;
         return this.render();
       case 'edit': {
-        if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
+        if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
         const p = paramAt(this.cursor, this.edit);
         if (p) this.edit.set(p, this.edit.get(p) + step);
         else this.edit.setByte(this.cursor, this.edit.byte(this.cursor) + step);
@@ -282,7 +328,7 @@ export class App {
       case 'effects': {
         if (this.fxTab === 'edit') return this.turnParameter(delta, fast);
         // As on the unit: VALUE dials the cell (empty, pipe, the blocks not elsewhere), ENTER sets it.
-        if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
+        if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
         const { c, r } = this.routeCursor;
         const here = this.edit.cell(c, r);
         const choices = this.edit.cellChoices(c, r);
@@ -377,7 +423,9 @@ export class App {
     if (this.busy) return;
     if (this.mode === 'store') return this.pressEnter();
     this.mode = 'store';
-    this.storeTarget = this.current;
+    // A ROM or card preset is offered for the first empty User slot, as on the unit (photo: ROM 17 → USER 1 EMPTY).
+    const empty = this.editFrom ? Array.from({ length: SLOTS }, (_, i) => i).find((i) => !this.bank.used(i)) : undefined;
+    this.storeTarget = this.editFrom ? empty ?? this.current : this.current;
     this.storeField = 0;
     this.storeName = this.edit.name;
     this.storeCursor = 0;
@@ -710,7 +758,7 @@ export class App {
     const label = BLOCKS.find((b) => b.id === id)!.label;
     if (this.mode === 'effects' && this.fxTab === 'routing' && id !== 'gate') {
       // On the unit, double-clicking a block key on the Routing display inserts the block at the cursor.
-      if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
+      if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
       return this.setRouteCell(ROUTED.find((b) => b.block === id)!.code);
     }
     const params = paramsFor(this.edit, id);
@@ -725,6 +773,13 @@ export class App {
     }
   }
 
+  /** Ask before the edit buffer is replaced while it holds edits that are not stored. */
+  private confirmDiscard(): boolean {
+    if (!this.editDirty) return true;
+    const what = this.editFrom ? `${this.editLabel()} ${this.edit.name.trimEnd()}` : `User ${this.current + 1}`;
+    return confirm(`${what} has edits that are not stored. Discard them?`);
+  }
+
   private notInEditor(what: string): void {
     this.flash(`${what}: ON THE UNIT ONLY`);
   }
@@ -733,8 +788,8 @@ export class App {
   selectPreset(i: number): void {
     if (this.busy) return;
     const next = (i + SLOTS) % SLOTS;
-    if (next !== this.current) {
-      if (this.editDirty && !confirm(`User ${this.current + 1} has edits that are not stored. Discard them?`)) return;
+    if (next !== this.current || this.editFrom) {
+      if (!this.confirmDiscard()) return;
       this.current = next;
       this.loadEdit();
     }
@@ -751,6 +806,14 @@ export class App {
     if (b === USER) return this.selectPreset(n);
     if (this.busy) return;
     const p = Math.max(0, Math.min(bankCount(b) - 1, Math.round(n)));
+    // Load it into the edit buffer, so it can be edited and stored into a User slot, as on the unit.
+    const f = this.factoryPreset(b, p);
+    if (f && (this.editFrom?.bank !== b || this.editFrom.n !== p)) {
+      if (!this.confirmDiscard()) return;
+      this.edit = f.clone();
+      this.editFrom = { bank: b, n: p };
+      this.routeChoice = null;
+    }
     this.view = b;
     this.recallTarget = p;
     this.unitSel = { bank: b, n: p };
@@ -820,6 +883,10 @@ export class App {
       return true;
     };
     if (e.key.length === 1 && e.key >= ' ' && e.key <= '~') {
+      if (!NAME_CHAR.test(e.key)) {
+        this.flash(NAME_CHARS_NOTE);
+        return true;
+      }
       if (this.storeField === 0) {
         // Typing starts a new name, as most text fields do when everything is selected.
         this.storeField = 1;
@@ -875,6 +942,7 @@ export class App {
     const one = text.replace(/\s+/g, ' ');
     const add = [...cleanName(this.storeField === 0 ? one.trim() : one)];
     if (!add.join('').trim()) return this.flash('NOTHING TO PASTE');
+    const dropped = [...one].some((c) => !NAME_CHAR.test(c));
     let chars: string[], at: number;
     if (this.storeField === 0) {
       this.storeField = 1;
@@ -888,6 +956,7 @@ export class App {
     chars.length = NAME_LEN;
     this.storeName = chars.map((c) => c ?? ' ').join('').trimEnd();
     this.storeCursor = Math.min(NAME_LEN - 1, at + add.length);
+    if (dropped) this.flash(NAME_CHARS_NOTE);
     this.render();
   }
 
@@ -913,8 +982,8 @@ export class App {
   }
 
   storeTo(target: number, name?: string): void {
-    if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO STORE');
-    if (target !== this.current && this.bank.used(target)
+    if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO STORE');
+    if ((target !== this.current || this.editFrom) && this.bank.used(target)
       && !confirm(`Overwrite User ${target + 1} "${this.bank.preset(target).name}"?`)) return;
     if (name !== undefined && name.trim() && name !== this.edit.name) this.edit.name = name;
     this.bank.store(target, this.edit);
@@ -929,7 +998,7 @@ export class App {
   clearSlot(): void {
     if (this.busy) return;
     const i = this.current;
-    if (!this.bank.used(i) && !this.editDirty) return;
+    if (this.editFrom || (!this.bank.used(i) && !this.editDirty)) return;
     if (!confirm(`Clear User ${i + 1} "${this.edit.name}"? The G-Force keeps its copy until you send the bank.`)) return;
     this.bank.clear(i);
     this.loadEdit();
@@ -939,9 +1008,11 @@ export class App {
 
   /** Rename the edited User preset (double-click its row); STORE writes the name into the bank. */
   renamePreset(): void {
-    if (!this.bank.used(this.current) && !this.editDirty) return;
+    if (this.editFrom || !this.hasEdit) return;
     const name = prompt(`Name for U${pad3(this.current + 1)} (${NAME_LEN} characters). STORE writes it into the bank.`, this.edit.name.trimEnd());
-    if (name !== null) this.setName(cleanName(name));
+    if (name === null) return;
+    this.setName(cleanName(name));
+    if ([...name].some((c) => !NAME_CHAR.test(c))) this.flash(NAME_CHARS_NOTE);
   }
 
   setName(name: string): void {
@@ -1122,7 +1193,7 @@ export class App {
   async sendBank(): Promise<void> {
     if (this.busy) return;
     if (!this.midi.hasOutput) return this.error(new Error('No MIDI output selected.'));
-    if (this.editDirty && !confirm(`User ${this.current + 1} has edits that are not stored, and they will not be sent. Send the bank anyway?`)) return;
+    if (this.userDirty && !confirm(`User ${this.current + 1} has edits that are not stored, and they will not be sent. Send the bank anyway?`)) return;
     if (!confirm('Send the editor bank to the G-Force?\n\nFirst, on the G-Force: Utility → MIDI to User Bank, press Enter twice so it waits for data. Then press OK.\n\nThis replaces ALL User presets on the unit. Keep a saved .syx of the current bank as a backup.')) return;
     const msgs = this.bankMessages();
     this.mode = 'send';
@@ -1255,6 +1326,8 @@ export class App {
       this.current = Math.max(0, Math.min(SLOTS - 1, Number(m.current) || 0));
       this.recallTarget = this.current;
       this.edit = new Preset(edit);
+      const f = m.editFrom;
+      if (f && Number.isInteger(f.bank) && Number.isInteger(f.n) && f.bank !== USER) this.editFrom = { bank: f.bank, n: f.n };
       return true;
     } catch {
       return false;
@@ -1293,9 +1366,9 @@ export class App {
   persist(): void {
     if (this.inSel) this.saveSettings();
     try {
-      if (!this.hasData && !this.editDirty) return localStorage.removeItem('gforce-memory');
+      if (!this.hasData && !this.editDirty && !this.editFrom) return localStorage.removeItem('gforce-memory');
       localStorage.setItem('gforce-memory', JSON.stringify({
-        v: 1, bank: toB64(this.bank.stream()), baseline: toB64(this.baseline.stream()), edit: toB64(this.edit.data), current: this.current,
+        v: 1, bank: toB64(this.bank.stream()), baseline: toB64(this.baseline.stream()), edit: toB64(this.edit.data), current: this.current, editFrom: this.editFrom,
       }));
     } catch { /* storage unavailable */ }
   }
@@ -1442,7 +1515,7 @@ export class App {
 
   /** The Effects cursor cell in words: position, block and sub-algorithm. */
   private cellText(): string {
-    if (!this.bank.used(this.current) && !this.editDirty) return 'Empty preset';
+    if (!this.hasEdit) return 'Empty preset';
     const { c, r } = this.routeCursor;
     const v = this.edit.cell(c, r);
     const b = routedBlock(v);
@@ -1714,6 +1787,7 @@ export class App {
   /** Show (or stop showing) the G-Card's preset names in the card banks. */
   setGCard(on: boolean): void {
     gcard = on;
+    if (!on && this.editFrom && this.editFrom.bank !== ROM && (!this.editDirty || confirm(`${this.editLabel()} has edits that are not stored. Discard them?`))) this.loadEdit();
     if (this.view >= bankTotal()) this.view = USER;
     if (this.unitSel && (this.unitSel.bank >= bankTotal() || this.unitSel.n >= bankCount(this.unitSel.bank))) this.unitSel = null;
     this.recallTarget = Math.min(this.recallTarget, bankCount(this.view) - 1);
@@ -1785,6 +1859,7 @@ export class App {
 
   private presetName(i: number): string {
     const p = i === this.current ? this.edit : this.bank.preset(i);
+    if (i === this.current && this.editFrom) return this.bank.used(i) ? this.bank.preset(i).name : '';
     return this.bank.used(i) || (i === this.current && this.editDirty) ? p.name : '';
   }
 
@@ -1815,7 +1890,8 @@ export class App {
         label = `Store ${this.storeName} into User ${this.storeTarget + 1}${this.bank.used(this.storeTarget) ? `, replacing ${this.presetName(this.storeTarget)}` : ' (empty)'}`;
         break;
       case 'edit': {
-        const e = this.edit, storedPreset = this.bank.preset(this.current);
+        const e = this.edit;
+        const storedPreset = (this.editFrom && this.factoryPreset(this.editFrom.bank, this.editFrom.n)) || this.bank.preset(this.current);
         const p = paramAt(this.cursor, e);
         const v = e.byte(this.cursor);
         const stored = storedPreset.byte(this.cursor);
@@ -1838,7 +1914,7 @@ export class App {
             rows.push({ label: q.label.toUpperCase(), value: (e.linked(q) ? '■' : '') + lcdCase(fmt(q, e, q.offset)) });
           }
         } else {
-          rows = [{ label: `U${pad3(this.current + 1)} ${e.name}`.toUpperCase(), header: true }];
+          rows = [{ label: `${this.editLabel()} ${e.name}`.toUpperCase(), header: true }];
           for (let off = PARAMS_AT; off < RECORD_SIZE; off++) {
             const q = paramAt(off, e);
             rows.push({ label: q ? q.label.toUpperCase() : `BYTE ${off}`, value: (q && e.linked(q) ? '■' : '') + lcdCase(fmt(q, e, off)) });
@@ -1876,7 +1952,7 @@ export class App {
         const { c, r } = this.routeCursor;
         const onBlock = this.fxTab === 'routing' || routedBlock(e.cell(c, r));
         routingPage(lcd, { tabs: ['MIX', 'EDIT', 'ROUTING', 'LAYOUT'], tab: this.fxTab === 'edit' ? 1 : 2, cells, cursor: onBlock ? { c, r } : null });
-        label = `Effects ${this.fxTab === 'edit' ? 'Edit' : 'Routing'} of U${pad3(this.current + 1)} ${e.name}: ${this.cellText()}`;
+        label = `Effects ${this.fxTab === 'edit' ? 'Edit' : 'Routing'} of ${this.editLabel()} ${e.name}: ${this.cellText()}`;
         break;
       }
       case 'utility':
@@ -1954,13 +2030,13 @@ export class App {
     this.libHelp.textContent = b === USER
       ? 'User 1–100 · click to recall on the unit and edit · double-click to rename · ✎ = edited, not stored · * = not sent to the G-Force'
       : b === ROM
-        ? 'Factory presets 1–225 (names from the manual) · click to recall on the unit · read-only: the dump only carries the User bank'
+        ? 'Factory presets 1–225 · click to recall on the unit and load into the editor · STORE copies it into a User slot, as on the unit'
         : gcard
-          ? `G-Card bank ${b - 1}, presets 1–${count} (names ${GCARD_BLOCKS[b - 2] ? 'and blocks from a dump of the card' : 'from the G-Card manual'}) · click to recall on the unit · read-only card`
+          ? `G-Card bank ${b - 1}, presets 1–${count} · click to recall on the unit and load into the editor · STORE copies it into a User slot, as on the unit`
           : `Card bank ${b - 1}, presets 1–${count} · click to recall on the unit · the editor can't read card contents · G-CARD shows the TC G-Card's names`;
     this.btns.clear.hidden = b !== USER;
     this.btns.clear.textContent = `CLEAR USER ${this.current + 1}`;
-    this.btns.clear.disabled = this.busy || (!this.bank.used(this.current) && !this.editDirty);
+    this.btns.clear.disabled = this.busy || !!this.editFrom || (!this.bank.used(this.current) && !this.editDirty);
     const rows = b === ROM ? 45 : 25;
     this.libList.style.gridTemplateRows = `repeat(${rows}, auto)`;
     this.libList.style.gridTemplateColumns = `repeat(${Math.ceil(count / rows)}, 1fr)`;
@@ -1974,7 +2050,7 @@ export class App {
       let name = '', flags = '';
       if (b === USER) {
         name = this.presetName(i);
-        flags = `${i === this.current && this.editDirty ? '✎' : ''}${this.slotUnsent(i) ? '*' : ''}`;
+        flags = `${i === this.current && this.userDirty ? '✎' : ''}${this.slotUnsent(i) ? '*' : ''}`;
       } else if (b === ROM) name = ROM_NAMES[i];
       else name = cardName(b, i);
       row.replaceChildren(

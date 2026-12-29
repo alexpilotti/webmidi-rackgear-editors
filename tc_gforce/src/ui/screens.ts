@@ -6,6 +6,7 @@
 // a cursor and a bar graph for the selected value).
 
 import { GraphicLcd } from './components.ts';
+import { NAME_LEN } from '../model.ts';
 
 export const LCD_W = 240;
 export const LCD_H = 100;
@@ -99,8 +100,11 @@ export function storePage(lcd: GraphicLcd, o: {
   lcd.text(0, o.field === 0 ? 25 : 41, '▶');
   const w = lcd.text(8, 21, `USER ${String(o.number).padStart(3, ' ')}`, { scale: 2 });
   if (o.empty) lcd.text(8 + w + 6, 25, '◂EMPTY▸');
-  lcd.text(8, 37, o.name.slice(0, 19), { scale: 2 });
-  if (o.field === 1) lcd.fill(8 + o.nameCursor * 12, 51, 11, 1);
+  // All 20 characters fit, as on the unit (photo of ROM 17, Stereo Harmony C-maj): its big font
+  // is set tighter than USER's, so the name is drawn one dot closer per character (11-dot pitch).
+  const pitch = 11;
+  [...o.name.slice(0, NAME_LEN)].forEach((c, i) => lcd.text(8 + i * pitch, 37, c, { scale: 2 }));
+  if (o.field === 1) lcd.fill(8 + o.nameCursor * pitch, 51, 10, 1);
 
   // Letterbox: CAP column, then 15 cells × 3 rows; INS, DEL and DONE take two cells each.
   const x0 = 12, y0 = 54, cw = 15, ch = 15;
