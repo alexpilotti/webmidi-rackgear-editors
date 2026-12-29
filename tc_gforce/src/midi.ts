@@ -111,23 +111,27 @@ export class GfMidi {
   }
 
   /**
-   * Send messages one after another, `gapMs` apart (scheduled with Web MIDI
-   * timestamps). Resolves when the last one is due.
+   * Send messages one after another, `gapMs` apart. Each message is handed to
+   * the driver only when it is due (not all at once with future timestamps),
+   * so no driver has to buffer a whole bank. Sent that way, a 953-message
+   * bank lost blocks over a network MIDI session (whether the buffering was
+   * the cause isn't confirmed). Resolves after the last one.
    */
-  sendPaced(msgs: Uint8Array[], gapMs: number, onProgress?: (sent: number) => void): Promise<void> {
-    if (!this.output) return Promise.reject(new Error('No MIDI output selected'));
-    const t0 = performance.now() + 20;
-    msgs.forEach((m, i) => this.send(m, t0 + i * gapMs));
-    return new Promise((resolve) => {
-      let i = 0;
-      const tick = () => {
-        i = Math.min(msgs.length, Math.floor((performance.now() - t0) / gapMs) + 1);
-        onProgress?.(i);
-        if (i >= msgs.length) resolve();
-        else setTimeout(tick, Math.max(50, gapMs));
-      };
-      tick();
-    });
+  async sendPaced(msgs: Uint8Array[], gapMs: number, onProgress?: (sent: number) => void): Promise<void> {
+    if (!this.output) throw new Error('No MIDI output selected');
+    // Each gap counts from the previous send, never from the start: when the browser slows the
+    // timers (a background tab), the send gets slower instead of catching up in a burst.
+    let last = -Infinity;
+    for (let i = 0; i < msgs.length; i++) {
+      let wait = last + gapMs - performance.now();
+      while (wait > 0) {
+        await new Promise((r) => setTimeout(r, wait));
+        wait = last + gapMs - performance.now();
+      }
+      this.send(msgs[i]);
+      last = performance.now();
+      onProgress?.(i + 1);
+    }
   }
 
   controlChange(channel: number, cc: number, value: number): void {

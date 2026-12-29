@@ -78,12 +78,57 @@ export function selectGrid(cells: string[]) {
   };
 }
 
-/** Lines of small text in a box (used on the Store page). */
-export function textBox(lines: string[]) {
-  return (lcd: GraphicLcd, x: number, y: number, w: number, h: number) => {
-    lcd.frame(x, y, w, h);
-    lines.slice(0, 4).forEach((l, i) => lcd.text(x + 3, y + 3 + i * 11, l.slice(0, Math.floor((w - 4) / 6))));
-  };
+/**
+ * The Store page's letterbox, in VALUE order: CAP, space, A–Z, 1–9, 0, - and +,
+ * then INS, DEL and DONE, as on the unit (photo).
+ */
+export const LETTERBOX = ['CAP', ' ', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-+', 'INS', 'DEL', 'DONE'];
+
+/**
+ * The Store page, as on the unit (photo): "Store" with the STORE / DELETE tabs,
+ * "USER nn" with ◂EMPTY▸ for an empty slot, the name in the big font, and the
+ * letterbox. ▶ marks the field PARAMETER is on (0 = number, 1 = name); on the
+ * name an underline marks the character ENTER writes. The letterbox cell VALUE
+ * is on is inverted; CAP off shows the letters in lower case.
+ */
+export function storePage(lcd: GraphicLcd, o: {
+  number: number; empty: boolean; name: string; field: number; nameCursor: number; letter: number; caps: boolean;
+}): void {
+  lcd.clear();
+  tabbedTitle(lcd, 'Store', ['STORE', 'DELETE'], 0);
+  lcd.text(0, o.field === 0 ? 25 : 41, '▶');
+  const w = lcd.text(8, 21, `USER ${String(o.number).padStart(3, ' ')}`, { scale: 2 });
+  if (o.empty) lcd.text(8 + w + 6, 25, '◂EMPTY▸');
+  lcd.text(8, 37, o.name.slice(0, 19), { scale: 2 });
+  if (o.field === 1) lcd.fill(8 + o.nameCursor * 12, 51, 11, 1);
+
+  // Letterbox: CAP column, then 15 cells × 3 rows; INS, DEL and DONE take two cells each.
+  const x0 = 12, y0 = 54, cw = 15, ch = 15;
+  const sel = LETTERBOX[o.letter];
+  lcd.frame(0, y0, x0 + 1, ch * 3 + 1);
+  if (sel === 'CAP') lcd.fill(2, y0 + 2, x0 - 3, ch * 3 - 3);
+  ['C', 'A', 'P'].forEach((t, i) => lcd.text(4, y0 + 2 + i * 10, t, { on: sel !== 'CAP' }));
+  if (o.caps) lcd.fill(3, y0 + 34, 7, 3, sel !== 'CAP');
+  const rows: string[][] = [
+    [' ', ...'ABCDEFGHIJKLMN'],
+    [...'OPQRSTUVWXYZ123'],
+    [...'4567890-+', 'INS', 'DEL', 'DONE'],
+  ];
+  rows.forEach((row, r) => {
+    let x = x0;
+    row.forEach((t) => {
+      const span = t.length > 1 ? 2 : 1;
+      const y = y0 + r * ch, cwSpan = cw * span;
+      const shown = t.length === 1 && !o.caps ? t.toLowerCase() : t;
+      lcd.frame(x, y, cwSpan + 1, ch + 1);
+      const tx = x + Math.round((cwSpan + 1 - GraphicLcd.measure(shown)) / 2);
+      if (t === sel) {
+        lcd.fill(x + 2, y + 2, cwSpan - 3, ch - 3);
+        lcd.text(tx, y + 4, shown, { on: false });
+      } else lcd.text(tx, y + 4, shown);
+      x += cwSpan;
+    });
+  });
 }
 
 export interface ListRow {
@@ -208,8 +253,10 @@ function tabbedTitle(lcd: GraphicLcd, text: string, tabs: string[], tab: number)
   lcd.dotted(0, LCD_W - 1, 18);
 }
 
-/** A routing grid cell: a block's short name, the pipeline icon, or empty. */
-export type GridCell = { kind: 'block'; text: string } | { kind: 'pipe' } | { kind: 'empty' };
+/**
+ * A routing grid cell: a block's short name, the pipeline icon, or empty.
+ * `pending`: dialled with VALUE on the Routing tab, not set until ENTER (drawn with a dotted frame). */
+export type GridCell = ({ kind: 'block'; text: string } | { kind: 'pipe' } | { kind: 'empty' }) & { pending?: boolean };
 
 /**
  * The Effects display, as on the unit: "Eff." with the MIX / EDIT / ROUTING /
@@ -217,7 +264,8 @@ export type GridCell = { kind: 'block'; text: string } | { kind: 'pipe' } | { ki
  * 8 × 4 routing grid between them. Blocks are double-framed boxes; wires run
  * from In to the first column, through a vertical bus into each parallel
  * block, and from the last column's blocks to OUT. Pipeline cells are wires;
- * empty cells are blank. The cell under the cursor is inverted.
+ * empty cells are blank (on the ROUTING tab, four corner brackets), and an empty
+ * column between blocks is drawn as a gap. The cell under the cursor is inverted.
  */
 export function routingPage(lcd: GraphicLcd, o: {
   tabs: string[]; tab: number;
@@ -243,19 +291,29 @@ export function routingPage(lcd: GraphicLcd, o: {
   const used = o.cells.map((col) => col.map((cell, r) => (cell.kind === 'empty' ? -1 : r)).filter((r) => r >= 0));
   const cols = used.map((rows, c) => (rows.length ? c : -1)).filter((c) => c >= 0);
 
-  // Wires.
-  let src: { x: number; rows: number[] } = { x: 10, rows: [0] };
-  for (const c of cols) {
+  // Wires. An empty column before the last used one breaks the chain, and the unit shows it
+  // (photo of CPR, empty, REV): the blocks before it end in a short stub, the ones after it
+  // start with one, and nothing crosses it. That preset is silent on the unit.
+  // The wires stop two dots short of the In and OUT bars, as on the unit (photo).
+  const stub = 3, barGap = 2;
+  let src: { x: number; rows: number[] } | null = { x: 10 + barGap, rows: [0] };
+  for (let c = 0; c <= Math.max(-1, ...cols); c++) {
     const rows = used[c];
-    const all = [...rows, ...src.rows];
-    for (const r of src.rows) hline(src.x, bus(c) + 1, ym(r));
-    lcd.fill(bus(c), ym(Math.min(...all)), 1, ym(Math.max(...all)) - ym(Math.min(...all)) + 1);
-    for (const r of rows) hline(bus(c), bx(c), ym(r));
+    if (!rows.length) {
+      if (src) for (const r of src.rows) hline(src.x, src.x + stub, ym(r));
+      src = null;
+      continue;
+    }
+    const all = [...rows, ...(src?.rows ?? [])];
+    if (src) for (const r of src.rows) hline(src.x, bus(c) + 1, ym(r));
+    if (src || rows.length > 1) lcd.fill(bus(c), ym(Math.min(...all)), 1, ym(Math.max(...all)) - ym(Math.min(...all)) + 1);
+    for (const r of rows) hline(src || rows.length > 1 ? bus(c) : bx(c) - stub, bx(c), ym(r));
     src = { x: bx(c) + bw + 1, rows };
   }
-  for (const r of src.rows) hline(src.x, LCD_W - 10, ym(r));
+  if (src) for (const r of src.rows) hline(src.x, LCD_W - 10 - barGap, ym(r));
 
   // Cells.
+  const slots = o.tabs[o.tab] === 'ROUTING';
   o.cells.forEach((col, c) => col.forEach((cell, r) => {
     const x = bx(c), y = y0 + r * rowH;
     const sel = o.cursor?.c === c && o.cursor?.r === r;
@@ -271,6 +329,23 @@ export function routingPage(lcd: GraphicLcd, o: {
       if (sel) lcd.frame(x, y, bw, bh);
     } else if (sel) {
       lcd.frame(x, y, bw, bh);
+    } else if (slots && !cell.pending) {
+      // On the ROUTING tab the unit marks every empty cell with four corner brackets.
+      const a = 3, xr = x + bw - 1, yb = y + bh - 1;
+      lcd.fill(x, y, a, 1); lcd.fill(x, y, 1, a);
+      lcd.fill(xr - a + 1, y, a, 1); lcd.fill(xr, y, 1, a);
+      lcd.fill(x, yb, a, 1); lcd.fill(x, yb - a + 1, 1, a);
+      lcd.fill(xr - a + 1, yb, a, 1); lcd.fill(xr, yb - a + 1, 1, a);
+    }
+    if (cell.pending) {
+      // Dotted frame two dots outside the cell: the choice waits for ENTER.
+      lcd.fill(x, y, bw + 1, bh + 1, false);
+      if (cell.kind === 'block') {
+        lcd.frame(x, y, bw, bh);
+        lcd.text(x + Math.round((bw - GraphicLcd.measure(cell.text)) / 2), y + 3, cell.text);
+      } else if (cell.kind === 'pipe') hline(x - 1, x + bw + 1, ym(r));
+      for (let i = 0; i < bw + 4; i += 2) { lcd.fill(x - 2 + i, y - 2, 1, 1); lcd.fill(x - 2 + i, y + bh + 1, 1, 1); }
+      for (let j = 0; j < bh + 4; j += 2) { lcd.fill(x - 2, y - 2 + j, 1, 1); lcd.fill(x + bw + 2, y - 2 + j, 1, 1); }
     }
   }));
 }

@@ -264,6 +264,123 @@ test('routing grid of ROM presets matches the unit (photos of ROM 1–7, 9)', ()
   eq(routing(38), '-/4 | -/5'); // Go Direct: "EQ & Compression"
 });
 
+// User 90–99 built on the unit from ROM 225 Empty Routing (90–97) and ROM 1 Mono Reverb (98, 99),
+// changing only the routing: see "Routing edits on the unit" in docs/SYSEX_FORMAT.md.
+const rtBank = romDump('gforce-routing-1.syx');
+const rt = (slot: number) => rtBank.preset(slot - 1);
+/** Block state byte: 0x18 + 2 · (grid code − 4). */
+const state = (p: Preset, code: number) => p.byte(0x18 + 2 * (code - 4));
+
+test('routing sample: the grids built on the unit', () => {
+  const grid = (p: Preset) => {
+    const out: string[] = [];
+    for (let c = 0; c < ROUTING_COLS; c++) for (let r = 0; r < ROUTING_ROWS; r++) if (p.cell(c, r)) out.push(`${c + 1}${r + 1}:${routedBlock(p.cell(c, r))?.short}`);
+    return out.join(' ');
+  };
+  eq([90, 91, 97].map((s) => grid(rt(s))), ['', '', '']); // 97: Reverb inserted, then removed
+  eq(grid(rt(92)), '13:REV');
+  eq(grid(rt(93)), '11:REV');
+  eq(grid(rt(94)), '11:DLY');
+  eq(grid(rt(95)), '11:DLY 12:REV');
+  eq(grid(rt(96)), '13:REV 23:DLY');
+  eq(grid(rt(98)), '11:CPR 12:DLY 21:REV'); // ROM 1 + Delay
+  eq(grid(rt(99)), '11:CPR 21:CHO'); // ROM 1, Reverb replaced by Chorus
+});
+
+test('block state bit 0 is set exactly for the blocks in the grid (every dump)', () => {
+  const files = ['gforce-rom-001-100.syx', 'gforce-rom-101-200.syx', 'gforce-rom-201-225.syx', 'gforce-routing-1.syx', 'gforce-routing-2.syx',
+    'gforce-g-card-1.syx', 'gforce-g-card-2.syx', 'gforce-g-card-3.syx', ...['a', 'b', 'c', 'd'].map((x) => `gforce-user-bank-${x}.syx`)];
+  let n = 0;
+  for (const f of files) {
+    const b = romDump(f);
+    for (let s = 0; s < SLOTS; s++) {
+      if (!b.used(s)) continue;
+      const p = b.preset(s);
+      const routed = new Set<number>();
+      for (let c = 0; c < ROUTING_COLS; c++) for (let r = 0; r < ROUTING_ROWS; r++) routed.add(p.cell(c, r));
+      for (let code = 4; code <= 11; code++) {
+        eq(state(p, code) & 1, routed.has(code) ? 1 : 0, `${f} slot ${s + 1} code ${code}:`);
+        eq(p.byte(0x19 + 2 * (code - 4)), 0, `${f} slot ${s + 1} code ${code} high byte:`);
+        n++;
+      }
+    }
+  }
+  if (n < 3000) throw new Error(`only ${n} checks`);
+});
+
+test('inserting, removing or replacing a block changes only the grid and state bytes', () => {
+  // Bytes the unit rewrites with leftovers on every store: parameters of sub-algorithms the preset
+  // does not use (two stores of the unchanged Empty Routing, 90 and 91, differ there).
+  const LEFTOVERS = [[0x178, 0x179], [0x1ae, 0x1b1], [0x1ee, 0x207], [0x21c, 0x22d], [0x240, 0x245], [0x258, 0x261]];
+  const scratch = (o: number, p: Preset) => {
+    if (o < PARAMS_AT) return true; // name
+    const used = PARAMS.some((d) => o >= d.offset && o < d.offset + (d.width ?? 1) && paramApplies(d, p));
+    return !used && LEFTOVERS.some(([a, z]) => o >= a && o <= z);
+  };
+  const changed = (a: Preset, b: Preset) => {
+    const out: string[] = [];
+    for (let o = 0; o < RECORD_SIZE; o++) if (a.byte(o) !== b.byte(o) && !scratch(o, b)) out.push(o.toString(16));
+    return out.join(' ');
+  };
+  eq(changed(rt(90), rt(91)), '');
+  eq(changed(rt(90), rt(92)), '26 2a'); // Reverb: state, cell C1R3
+  eq(changed(rt(90), rt(93)), '26 28'); // Reverb: state, cell C1R1
+  eq(changed(rt(90), rt(94)), '20 28'); // Delay: state, cell C1R1
+  eq(changed(rt(90), rt(95)), '20 26 28 29');
+  eq(changed(rt(90), rt(96)), '20 26 2a 2e');
+  eq(changed(rt(90), rt(97)), ''); // inserted then removed: back to the same bytes
+  eq(changed(romPreset(1), rt(98)), '20 29'); // Delay state 2 → 1, cell C1R2
+  eq(changed(romPreset(1), rt(99)), '24 26 2c'); // Chorus 0 → 1, Reverb 1 → 0, cell C2R1 11 → 10
+  eq([state(romPreset(1), 8), state(rt(98), 8)], [2, 1]);
+  // Second round (gforce-routing-2.syx), User 90–94.
+  const rt2Bank = romDump('gforce-routing-2.syx');
+  const rt2 = (slot: number) => rt2Bank.preset(slot - 1);
+  eq(changed(romPreset(1), rt2(90)), '26'); // Reverb key pressed: bypass
+  eq([state(romPreset(1), 11), state(rt2(90), 11)], [1, 3]);
+  eq(changed(romPreset(225), rt2(91)), '20 26 28 30'); // REV C1R1, DLY C3R1: C2 stays empty, no pipe
+  eq(changed(romPreset(225), rt2(92)), '20 24 26 28 29 2c'); // REV ∥ DLY → CHO
+  eq(changed(romPreset(11), rt2(93)), '1e 2c'); // Pitch removed: its pipes and its link stay
+  eq(rt2(93).byte(0x76 + 6), 7); // link 0 still targets the Pitch
+  eq(changed(romPreset(4), rt2(94)), '1e 2d'); // Pitch removed from REV ∥ PIT ∥ DLY
+
+  // setCell replays each edit made on the unit and gives the unit's bytes.
+  const DLY = 8, CHO = 10, REV = 11;
+  const replay = (from: Preset, ...cells: [number, number, number][]) => {
+    const p = from.clone();
+    for (const [c, r, code] of cells) p.setCell(c, r, code);
+    return p;
+  };
+  const E = romPreset(225);
+  const cases: [string, Preset, Preset][] = [
+    ['92', replay(E, [0, 2, REV]), rt(92)],
+    ['93', replay(E, [0, 0, REV]), rt(93)],
+    ['94', replay(E, [0, 0, DLY]), rt(94)],
+    ['95', replay(E, [0, 0, DLY], [0, 1, REV]), rt(95)],
+    ['96', replay(E, [0, 2, REV], [1, 2, DLY]), rt(96)],
+    ['97', replay(E, [0, 2, REV], [0, 2, 0]), rt(97)],
+    ['98', replay(romPreset(1), [0, 1, DLY]), rt(98)],
+    ['99', replay(romPreset(1), [1, 0, CHO]), rt(99)],
+    ['2-91', replay(E, [0, 0, REV], [2, 0, DLY]), rt2(91)],
+    ['2-92', replay(E, [0, 0, REV], [0, 1, DLY], [1, 0, CHO]), rt2(92)],
+    ['2-93', replay(romPreset(11), [1, 0, 0]), rt2(93)],
+    ['2-94', replay(romPreset(4), [1, 1, 0]), rt2(94)],
+  ];
+  for (const [n, mine, unit] of cases) eq(changed(mine, unit), '', `User ${n}:`);
+});
+
+test('setCell refuses a block twice; cellChoices offers only blocks not in the grid', () => {
+  const p = romPreset(1).clone(); // CPR | REV
+  throws(() => p.setCell(3, 0, 11), /already in the routing/);
+  throws(() => p.setCell(3, 0, 2), /no block/);
+  eq(p.cellChoices(3, 0), [0, 1, 5, 6, 7, 8, 9, 10]);
+  eq(p.cellChoices(1, 0), [0, 1, 5, 6, 7, 8, 9, 10, 11]); // the Reverb's own cell offers it too
+  const q = romPreset(1).clone();
+  q.setCell(1, 0, 1); // Reverb → pipe
+  eq([q.cell(1, 0), q.byte(0x26) & 1], [1, 0]);
+  eq(romDump('gforce-routing-2.syx').preset(89).bypassed(11), true);
+  eq(romPreset(1).bypassed(11), false);
+});
+
 test('sub-algorithms of ROM presets: names seen on the unit, guesses marked', () => {
   eq(sub(1, 'reverb'), 'ADVANCED'); // photo: REVERB - ADVANCED
   eq(sub(7, 'filters'), 'WAH-WAH'); // photo: FILTER - WAH-WAH

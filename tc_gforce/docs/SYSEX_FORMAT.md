@@ -103,7 +103,7 @@ the unit, with its box name: 4 CPR, 5 FIL, 6 PAN, 7 PIT, 8 DLY, 9 DRV, 10 CHO,
 | Offset | Size | Meaning | Evidence |
 |---|---|---|---|
 | `0x016` | 2 | `03 00` in 220 of 225 ROM presets; `01 00` in 92, 175, 176 and both Noise Gate presets (223, 224), and in 10 of G-Card bank 1, mostly fuzz presets (1-70 FuzzFadeIn, 1-71 FuzzWahPedal, 1-72 Fuzz Funn, 1-94). *Guess:* bit 1 set = Noise Gate off (225 Empty Routing has 3) | single-block Noise Gate presets |
-| `0x018` | 8 × 2 | one value 0–3 per block, at even offsets, in block-ID order (Comp … Reverb). *Unknown*; not the sub-algorithm (Comp reaches 3). Set for blocks that are not routed too | varies with the preset |
+| `0x018` | 8 × 2 | **block state**, one per block at `0x18 + 2·(code − 4)` (Comp … Reverb), second byte always 0. **Bit 0 = the block is in the routing grid**: true in every preset of every dump. **Bit 1 = bypassed**: pressing the Reverb key of ROM 1 set 1 → 3 and nothing else (routing-2, User 90). Unrouted blocks keep it too (ROM 1's Delay is 2); inserting a block clears it (2 → 1) | routing samples 1 and 2, all dumps |
 | `0x028` | 32 | **routing grid**, 8 columns × 4 rows, column by column: cell = `0x28 + 4·column + row` | see below |
 | `0x048` | 10 | **In section / Noise Gate** (edit-parameters-1): `0x48` MODE (0 Soft, 1 Hard), `0x49` THRESHOLD dB signed, `0x4A` MAX DAMPING dB, `0x4B` REL.RATE dB/s, `0x4D` LEVEL dB signed. `0x4C` (0/1) unknown; `0x4E` = 100, 75 in some presets | edit-parameters-1, 223 vs 224 |
 | `0x076` | 200 | **modifier matrix**: 20 links of 10 bytes (the manual's maximum is 20), see below. Unused links are zeros | every pedal preset has links |
@@ -232,6 +232,83 @@ both "Mono Reverb" copied from ROM. They differ in six bytes, `0x1EE`–`0x1F3`
 block, which that preset does not route. So bytes of a block that is not in
 the routing can't be decoded from this dump. Decode each block from presets
 that use it.
+
+## Routing edits on the unit
+
+`samples/gforce-routing-1.syx` holds User 90–99, built on the unit by
+changing only the routing (Effects → Routing), then stored:
+
+| User | Start from | Routing change | Grid |
+|---|---|---|---|
+| 90, 91 | ROM 225 Empty Routing | none (stored twice) | empty |
+| 92 | ROM 225 | Reverb inserted | C1R3 REV |
+| 93 | ROM 225 | Reverb inserted | C1R1 REV |
+| 94 | ROM 225 | Delay inserted | C1R1 DLY |
+| 95 | ROM 225 | Delay, Reverb inserted | C1R1 DLY, C1R2 REV (parallel) |
+| 96 | ROM 225 | Reverb, Delay inserted | C1R3 REV, C2R3 DLY (series) |
+| 97 | ROM 225 | Reverb inserted, then removed | empty |
+| 98 | ROM 1 Mono Reverb | Delay inserted | C1R1 CPR, C1R2 DLY, C2R1 REV |
+| 99 | ROM 1 Mono Reverb | Reverb replaced by Chorus | C1R1 CPR, C2R1 CHO |
+
+90–95 were named on the unit; 95–99 are named by their number. Findings:
+
+1. **A routing change writes only the grid and the block state bytes.**
+   Inserting a block sets its cell and bit 0 of its state byte
+   (`0x18 + 2·(code − 4)`); removing clears both; replacing does both. 97
+   (inserted, then removed) matches 90.
+2. **The unit does not reset a block's parameters when it is inserted.** The
+   inserted Reverb and Delay keep the values the record already held (ROM
+   225's; ROM 1's for 98). So an editor that inserts a block must give it
+   sensible values itself, or keep the record's.
+3. **Leftover bytes change on every store.** 90 and 91 are the same unedited
+   preset, yet differ in `0x178`–`0x179`, `0x1AE`–`0x1B1`, `0x1EE`–`0x207`,
+   `0x21C`–`0x22D`, `0x240`–`0x245` and `0x258`–`0x261`. Every such byte belongs
+   to a parameter of a sub-algorithm the preset does not use (or to no known
+   parameter), so the unit doesn't read them. This explains "Unused blocks
+   are not reliable" above.
+4. **No pipe cells were written** for these layouts: a parallel pair sits in
+   one column, a series chain in consecutive columns of the same row. Pipes
+   (code 1; 135 of the ROM and card presets have them): see finding 6.
+
+`samples/gforce-routing-2.syx` is the second round, User 90–94 (91 is
+named "90" by mistake):
+
+| User | Start from | Change | Grid after | Bytes changed |
+|---|---|---|---|---|
+| 90 | ROM 1 Mono Reverb | Reverb key pressed (bypass) | unchanged | `0x26` 1 → 3 |
+| 91 | ROM 225 | Reverb at C1R1, Delay at C3R1 | C1R1 REV, C3R1 DLY | states, the two cells |
+| 92 | ROM 225 | Reverb C1R1, Delay C1R2, Chorus C2R1 | REV ∥ DLY → CHO | states (Chorus 2 → 1), the three cells |
+| 93 | ROM 11 Mono Pedal Pitch | Pitch removed | its cell empty, pipes kept | `0x1E` 1 → 0, `0x2C` 7 → 0 |
+| 94 | ROM 4 Mono Harmony | Pitch removed | CPR → REV ∥ DLY, row 2 empty | `0x1E` 1 → 0, `0x2D` 7 → 0 |
+
+5. **Bypass is bit 1 of the state byte**, and pressing a block key changes
+   nothing else.
+6. **The unit never writes pipe cells by itself.** It left the empty column
+   C2 between REV and DLY (91) and kept ROM 11's pipes when the Pitch beside
+   them went (93). Pipes are only what the user puts there.
+7. **Removing a block leaves modifier links alone.** ROM 11's link 0 targets
+   the Pitch (byte 6 = 7) and is unchanged after the Pitch is removed (93).
+   Empty Routing itself holds six links, one targeting the Delay (code 8),
+   with no block routed.
+
+8. **An empty column mutes the preset.** A bank made in the editor
+   (routing-3, not in the samples) held ROM 1 as User 90 and three edits of
+   it; the unit loaded it, displayed each grid as sent, and played:
+
+   | User | Grid | Heard |
+   |---|---|---|
+   | 90 | CPR → REV | as ROM 1 |
+   | 91 | CPR → REV → DLY | the Delay (ROM 1's own settings: 400 ms, 25 % mix) |
+   | 92 | CPR, empty, REV | **nothing** |
+   | 93 | CPR → REV, pipe at C2R2 | a shorter reverb: the pipe is a dry path beside the Reverb |
+
+   The unit accepts such a grid, builds one itself (routing-2, User 91), and
+   draws it as a break: a short stub after the blocks before the gap, one
+   before the blocks after it, and no wire across it. No ROM or card preset has an empty
+   column before a used one.
+
+Not tested yet: whether a pipe alone in a column closes the gap, and whether
+the unit sends these grids back unchanged.
 
 ## Open questions
 

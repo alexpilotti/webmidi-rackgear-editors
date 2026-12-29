@@ -480,6 +480,14 @@ export const ROUTING_COLS = 8;
 export const ROUTING_ROWS = 4;
 /** Grid code of the pipeline icon (the signal passes through the cell). */
 export const PIPE = 1;
+/**
+ * Block state bytes: one per block at 0x18 + 2 · (grid code − 4), the next byte 0. Bit 0 = in
+ * the routing grid (every preset of every dump), bit 1 = bypassed (its key pressed on the unit).
+ */
+export const STATE_AT = 0x18;
+export const STATE_ROUTED = 1;
+export const STATE_BYPASS = 2;
+export const stateAt = (code: number): number => STATE_AT + 2 * (code - 4);
 
 export interface RoutedBlock {
   /** Code stored in a grid cell. */
@@ -609,6 +617,35 @@ export class Preset {
   /** Grid code at column c (0–7), row r (0–3): 0 empty, PIPE, or a block code. */
   cell(c: number, r: number): number {
     return this.data[ROUTING_AT + c * ROUTING_ROWS + r];
+  }
+
+  /**
+   * Set a grid cell as the unit's Routing display does (samples/gforce-routing-*.syx): the cell
+   * and the state bytes of the block that leaves and the block that comes in, nothing else.
+   * A block that leaves the grid loses bit 0; one that comes in gets bit 0 and loses bypass.
+   * Its parameters are kept, as on the unit. A block can be in the grid only once.
+   */
+  setCell(c: number, r: number, code: number): void {
+    if (code !== 0 && code !== PIPE && !routedBlock(code)) throw new Error(`no block with grid code ${code}`);
+    const at = ROUTING_AT + c * ROUTING_ROWS + r;
+    const old = this.data[at];
+    if (old === code) return;
+    if (routedBlock(code) && this.blockMask() & (1 << (code - ROUTED[0].code))) throw new Error(`${routedBlock(code)!.short} is already in the routing`);
+    this.data[at] = code;
+    if (routedBlock(old)) this.data[stateAt(old)] &= ~STATE_ROUTED;
+    if (routedBlock(code)) this.data[stateAt(code)] = (this.data[stateAt(code)] | STATE_ROUTED) & ~STATE_BYPASS;
+  }
+
+  /** What the Routing display's VALUE wheel offers at a cell: empty, pipe, and the blocks not elsewhere in the grid. */
+  cellChoices(c: number, r: number): number[] {
+    const here = this.cell(c, r);
+    const mask = this.blockMask();
+    return [0, PIPE, ...ROUTED.map((b) => b.code).filter((k) => k === here || !(mask & (1 << (k - ROUTED[0].code))))];
+  }
+
+  /** Whether a block is bypassed (bit 1 of its state byte; its key on the unit). */
+  bypassed(code: number): boolean {
+    return (this.data[stateAt(code)] & STATE_BYPASS) !== 0;
   }
 
   /** Blocks in the routing grid: bit k = block with grid code 4 + k (as in ROM_BLOCKS). */

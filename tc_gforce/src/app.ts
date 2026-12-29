@@ -11,7 +11,7 @@ import {
 import { Billboard, GraphicLcd, h, Knob, NumberField, PanelKey } from './ui/components.ts';
 import { ROM_BLOCKS, ROM_NAMES } from './rom.ts';
 import { GCARD_BLOCKS, GCARD_NAMES } from './gcard.ts';
-import { infoPage, LCD_H, LCD_W, menuPage, messageBox, paramPage, presetPage, routingPage, selectGrid, textBox, type GridCell, type ListRow } from './ui/screens.ts';
+import { infoPage, LCD_H, LCD_W, menuPage, messageBox, paramPage, presetPage, routingPage, selectGrid, storePage, LETTERBOX, type GridCell, type ListRow } from './ui/screens.ts';
 import { rememberSyxName, saveSyx } from './savefile.ts';
 
 /** Panel modes (owner's manual: Recall, Store, Effects/Edit, Utility). */
@@ -28,7 +28,13 @@ const toB64 = (b: Uint8Array) => {
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /** Gap between outgoing block messages: 137 bytes take ~44 ms at MIDI speed. */
-const SEND_GAP_MS = 60;
+/**
+ * Gap between the blocks of a bank sent to the unit, in ms (a 137-byte block takes about 44 ms
+ * at MIDI speed). 60 ms lost blocks on the user's unit over a network MIDI session; the slower
+ * default is a guess. Chosen in SETTINGS….
+ */
+const SEND_GAPS = [60, 100, 150, 250, 400];
+const SEND_GAP_DEFAULT = 150;
 /** Give up on a dump when no block arrives for this long. */
 const BLOCK_TIMEOUT_MS = 3000;
 /**
@@ -122,11 +128,19 @@ export class App {
   /** Last preset selected in the list or recalled (kept across reloads). */
   unitSel: { bank: number; n: number } | null = null;
   storeTarget = 0;
+  /** Store page: the field PARAMETER is on (0 = number, 1 = name), the name being typed, its cursor, the letterbox cell, CAP. */
+  storeField = 0;
+  storeName = '';
+  storeCursor = 0;
+  storeLetter = LETTERBOX.indexOf('DONE');
+  storeCaps = true;
   cursor = PARAMS_AT;
   /** Effects display: grid cell under the cursor (column 0–7, row 0–3). */
   routeCursor = { c: 0, r: 0 };
   /** Effects display tab: EDIT (the cursor picks blocks) or ROUTING (any cell). */
   fxTab: 'edit' | 'routing' = 'edit';
+  /** ROUTING tab: the grid code dialled with VALUE at the cursor, set by ENTER (null = none). */
+  routeChoice: number | null = null;
   /** Recall page field under the cursor: 0 SELECT, 1 BANK, 2 PRESET. */
   recallField = 2;
   ioTab = 0;
@@ -180,6 +194,9 @@ export class App {
   followClock = false;
   /** Recall page: VALUE (wheel or ↑/↓) recalls each preset at once, without ENTER (an editor option). */
   recallDirect = false;
+  /** Gap between sent blocks, ms (SETTINGS… → SEND GAP). */
+  sendGap = SEND_GAP_DEFAULT;
+  private sendGapSel!: HTMLSelectElement;
   private directBox!: HTMLInputElement;
   private clock = new ClockMeter();
   private clockBpm: number | null = null;
@@ -226,6 +243,7 @@ export class App {
 
   private loadEdit(): void {
     this.edit = this.bank.preset(this.current);
+    this.routeChoice = null;
   }
 
   private flash(text: string, ms = 2500): void {
@@ -250,7 +268,9 @@ export class App {
         return this.render();
       }
       case 'store':
-        this.storeTarget = (this.storeTarget + delta + SLOTS * 10) % SLOTS;
+        // On the number VALUE picks the slot; on the name it moves through the letterbox, as on the unit.
+        if (this.storeField === 0) this.storeTarget = (this.storeTarget + delta + SLOTS * 10) % SLOTS;
+        else this.storeLetter = (this.storeLetter + step + LETTERBOX.length * 10) % LETTERBOX.length;
         return this.render();
       case 'edit': {
         if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
@@ -259,9 +279,18 @@ export class App {
         else this.edit.setByte(this.cursor, this.edit.byte(this.cursor) + step);
         return this.render();
       }
-      case 'effects':
+      case 'effects': {
         if (this.fxTab === 'edit') return this.turnParameter(delta, fast);
-        return this.flash('ROUTING IS SHOWN ONLY: CHANGE IT ON THE G-FORCE');
+        // As on the unit: VALUE dials the cell (empty, pipe, the blocks not elsewhere), ENTER sets it.
+        if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
+        const { c, r } = this.routeCursor;
+        const here = this.edit.cell(c, r);
+        const choices = this.edit.cellChoices(c, r);
+        const k = choices.indexOf(this.routeChoice ?? here);
+        const next = choices[((k < 0 ? 0 : k) + delta + choices.length * 10) % choices.length];
+        this.routeChoice = next === here ? null : next;
+        return this.render();
+      }
       case 'utility':
       case 'io':
       case 'tempo': {
@@ -308,13 +337,18 @@ export class App {
         i = k < 0 ? blocks.find((b) => b >= i) ?? blocks[0] : blocks[(k + delta + blocks.length * 10) % blocks.length];
       }
       this.routeCursor = at(i);
+      this.routeChoice = null;
       return this.render();
     }
     if (this.mode === 'recall') {
       this.recallField = Math.max(0, Math.min(2, this.recallField + delta));
       return this.render();
     }
-    if (this.mode === 'store') return this.turnValue(delta, fast);
+    if (this.mode === 'store') {
+      // As on the unit: PARAMETER moves between the preset number and the name line.
+      this.storeField = Math.max(0, Math.min(1, this.storeField + delta));
+      return this.render();
+    }
   }
 
   pressRecall(): void {
@@ -344,6 +378,10 @@ export class App {
     if (this.mode === 'store') return this.pressEnter();
     this.mode = 'store';
     this.storeTarget = this.current;
+    this.storeField = 0;
+    this.storeName = this.edit.name;
+    this.storeCursor = 0;
+    this.storeLetter = LETTERBOX.indexOf('DONE');
     this.render();
   }
 
@@ -351,6 +389,7 @@ export class App {
   pressEffects(): void {
     if (this.busy) return;
     this.mode = 'effects';
+    this.routeChoice = null;
     if (this.fxTab === 'edit') this.snapToBlock();
     this.render();
   }
@@ -393,9 +432,15 @@ export class App {
 
   /** ◄ ► keys: switch the pages of a display (I/O Setup, Utility); elsewhere they step like PARAMETER. */
   pressArrow(delta: number): void {
+    if (this.mode === 'store' && this.storeField === 1) {
+      // ◄ ► move the cursor along the name.
+      this.storeCursor = Math.max(0, Math.min(NAME_LEN - 1, this.storeCursor + delta));
+      return this.render();
+    }
     if (this.mode === 'effects') {
       // EDIT ↔ ROUTING. MIX and LAYOUT are on the unit only.
       this.fxTab = this.fxTab === 'edit' ? 'routing' : 'edit';
+      this.routeChoice = null;
       if (this.fxTab === 'edit') this.snapToBlock();
       return this.render();
     }
@@ -627,8 +672,9 @@ export class App {
       case 'recall':
         return this.recallAt(this.view, this.recallTarget);
       case 'store':
-        return this.storeTo(this.storeTarget);
+        return this.storeField === 1 ? this.typeLetter() : this.storeTo(this.storeTarget, this.storeName);
       case 'effects': {
+        if (this.fxTab === 'routing' && this.routeChoice !== null) return this.setRouteCell(this.routeChoice);
         // ENTER on a block opens its Edit page: its decoded parameters, else its raw data.
         const b = routedBlock(this.edit.cell(this.routeCursor.c, this.routeCursor.r));
         if (!b) return this.flash('NO BLOCK HERE');
@@ -647,9 +693,26 @@ export class App {
     }
   }
 
+  /** ROUTING tab: set the cursor cell, as ENTER does on the unit (only the grid and the block state bytes change). */
+  private setRouteCell(code: number): void {
+    const { c, r } = this.routeCursor;
+    this.routeChoice = null;
+    try {
+      this.edit.setCell(c, r, code);
+    } catch (e) {
+      return this.flash((e as Error).message.toUpperCase());
+    }
+    this.render();
+  }
+
   pressBlock(id: BlockId): void {
     if (this.busy) return;
     const label = BLOCKS.find((b) => b.id === id)!.label;
+    if (this.mode === 'effects' && this.fxTab === 'routing' && id !== 'gate') {
+      // On the unit, double-clicking a block key on the Routing display inserts the block at the cursor.
+      if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO EDIT');
+      return this.setRouteCell(ROUTED.find((b) => b.block === id)!.code);
+    }
     const params = paramsFor(this.edit, id);
     this.mode = 'edit';
     if (params.length) {
@@ -740,10 +803,120 @@ export class App {
     }
   }
 
-  storeTo(target: number): void {
+  /**
+   * Store page: typing on the computer keyboard edits the name directly (besides the letterbox).
+   * Tab switches number and name. On the number, typing starts a new name; on the name a
+   * character is inserted at the cursor, ← → move, Backspace and Delete delete the character at
+   * the cursor (as the letterbox's DEL), Home and End jump, Enter
+   * stores. Returns whether the key was used.
+   */
+  private storeKey(e: KeyboardEvent): boolean {
+    const chars = [...this.storeName.padEnd(NAME_LEN, ' ').slice(0, NAME_LEN)];
+    const i = this.storeCursor;
+    const set = (cursor: number) => {
+      this.storeName = chars.join('').trimEnd();
+      this.storeCursor = Math.max(0, Math.min(NAME_LEN - 1, cursor));
+      this.render();
+      return true;
+    };
+    if (e.key.length === 1 && e.key >= ' ' && e.key <= '~') {
+      if (this.storeField === 0) {
+        // Typing starts a new name, as most text fields do when everything is selected.
+        this.storeField = 1;
+        chars.fill(' ');
+        chars[0] = e.key;
+        return set(1);
+      }
+      // Inserted, as in a text field (the letterbox overwrites, as on the unit); the end falls off at 20.
+      chars.splice(i, 0, e.key);
+      chars.length = NAME_LEN;
+      return set(i + 1);
+    }
+    if (e.key === 'Tab') {
+      // Tab and Shift+Tab switch between the number and the name, like PARAMETER.
+      this.storeField = e.shiftKey ? 0 : 1 - this.storeField;
+      this.render();
+      return true;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      // ← → move along the name, from the number field too.
+      if (this.storeField === 0) {
+        this.storeField = 1;
+        return set(i);
+      }
+      return set(i + (e.key === 'ArrowLeft' ? -1 : 1));
+    }
+    // On the Store page Delete and Backspace only edit the name: never the Delete shortcut (clear slot).
+    if (this.storeField !== 1) return e.key === 'Delete' || e.key === 'Backspace';
+    switch (e.key) {
+      case 'Backspace': // like the letterbox's DEL: deletes the character at the cursor
+      case 'Delete':
+        chars.splice(i, 1);
+        chars.push(' ');
+        return set(i);
+      case 'Home':
+        return set(0);
+      case 'End':
+        return set(this.storeName.length);
+      case 'Enter':
+        this.storeTo(this.storeTarget, this.storeName);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Store page: paste text into the name. Only the characters a name can hold are kept (line
+   * breaks become spaces). From the number field the paste replaces the name; on the name it is
+   * inserted at the cursor, as typing is, and the end falls off at 20 characters.
+   */
+  pasteName(text: string): void {
+    const one = text.replace(/\s+/g, ' ');
+    const add = [...cleanName(this.storeField === 0 ? one.trim() : one)];
+    if (!add.join('').trim()) return this.flash('NOTHING TO PASTE');
+    let chars: string[], at: number;
+    if (this.storeField === 0) {
+      this.storeField = 1;
+      chars = [];
+      at = 0;
+    } else {
+      chars = [...this.storeName.padEnd(NAME_LEN, ' ').slice(0, NAME_LEN)];
+      at = this.storeCursor;
+    }
+    chars.splice(at, 0, ...add);
+    chars.length = NAME_LEN;
+    this.storeName = chars.map((c) => c ?? ' ').join('').trimEnd();
+    this.storeCursor = Math.min(NAME_LEN - 1, at + add.length);
+    this.render();
+  }
+
+  /** Store page, name line: ENTER on a letterbox cell, as on the unit (manual p.18). */
+  private typeLetter(): void {
+    const t = LETTERBOX[this.storeLetter];
+    const chars = [...this.storeName.padEnd(NAME_LEN, ' ').slice(0, NAME_LEN)];
+    const i = this.storeCursor;
+    if (t === 'DONE') return this.storeTo(this.storeTarget, this.storeName);
+    if (t === 'CAP') this.storeCaps = !this.storeCaps;
+    else if (t === 'INS') {
+      chars.splice(i, 0, ' ');
+      chars.length = NAME_LEN;
+    } else if (t === 'DEL') {
+      chars.splice(i, 1);
+      chars.push(' ');
+    } else {
+      chars[i] = this.storeCaps ? t : t.toLowerCase();
+      this.storeCursor = Math.min(NAME_LEN - 1, i + 1);
+    }
+    this.storeName = chars.join('').trimEnd();
+    this.render();
+  }
+
+  storeTo(target: number, name?: string): void {
     if (!this.bank.used(this.current) && !this.editDirty) return this.flash('EMPTY PRESET - NOTHING TO STORE');
     if (target !== this.current && this.bank.used(target)
       && !confirm(`Overwrite User ${target + 1} "${this.bank.preset(target).name}"?`)) return;
+    if (name !== undefined && name.trim() && name !== this.edit.name) this.edit.name = name;
     this.bank.store(target, this.edit);
     this.current = target;
     this.recallTarget = target;
@@ -957,7 +1130,8 @@ export class App {
     this.sendProgress = 0;
     this.render();
     try {
-      await this.midi.sendPaced(msgs, SEND_GAP_MS, (n) => {
+      this.status(`Sending ${msgs.length} messages, ${this.sendGap} ms apart: about ${Math.ceil((msgs.length * this.sendGap) / 1000)} s. Keep this tab in front.`);
+      await this.midi.sendPaced(msgs, this.sendGap, (n) => {
         this.sendProgress = n;
         this.renderDisplay();
       });
@@ -1032,7 +1206,7 @@ export class App {
 
   private settings(): {
     input?: string; output?: string; id?: number; channel?: number; pc?: string; bankSize?: number; bpm?: number; tempoCh?: number;
-    followClock?: boolean; clockIn?: string; gcard?: boolean; direct?: boolean;
+    followClock?: boolean; clockIn?: string; gcard?: boolean; direct?: boolean; sendGap?: number;
     view?: number; unitSel?: { bank: number; n: number } | null;
   } {
     try {
@@ -1060,6 +1234,7 @@ export class App {
         tempoCh: this.tempoCh,
         followClock: this.followClock,
         direct: this.recallDirect,
+        sendGap: this.sendGap,
         gcard,
         clockIn: this.midi.connected ? (this.clockSel.value ? this.clockSel.selectedOptions[0]?.text : undefined) : old.clockIn,
       }));
@@ -1101,6 +1276,8 @@ export class App {
     if (Number.isInteger(tc) && tc >= TEMPO_BASIC && tc <= 15) this.tempoCh = tc;
     this.followClock = this.settings().followClock === true;
     this.recallDirect = this.settings().direct === true;
+    const gap = Number(this.settings().sendGap);
+    if (SEND_GAPS.includes(gap)) this.sendGap = gap;
     gcard = this.settings().gcard === true;
     this.restoreMemory();
     const v = Number(this.settings().view);
@@ -1223,8 +1400,8 @@ export class App {
     const control = h('div', { class: 'key-group' }, h('div', { class: 'group-title', text: 'CONTROL' }),
       h('div', { class: 'ctl-grid' },
         this.key('recall', 'RECALL', () => this.pressRecall(), 'Recall: turn VALUE to choose a User preset, ENTER loads it (R)'),
-        this.key('store', 'STORE', () => this.pressStore(), 'Store: turn VALUE to choose the slot, ENTER stores (S)'),
-        this.key('effects', 'EFFECTS', () => this.pressEffects(), 'Effects: the block diagram. ◄ ► switch EDIT (PARAMETER picks a block, ENTER opens its Edit page) and ROUTING (any cell). On the Edit page PARAMETER moves through the parameters, VALUE changes them, EXIT goes back (E)'),
+        this.key('store', 'STORE', () => this.pressStore(), 'Store: VALUE chooses the slot, ENTER stores. PARAMETER moves to the name: VALUE picks a letter, ENTER writes it, ◄ ► move along the name, DONE stores. Or type the name on the computer keyboard and press Enter (S)'),
+        this.key('effects', 'EFFECTS', () => this.pressEffects(), 'Effects: the block diagram. ◄ ► switch EDIT (PARAMETER picks a block, ENTER opens its Edit page) and ROUTING (any cell: VALUE dials empty, pipe or a block, ENTER sets it; a block key inserts that block). On the Edit page PARAMETER moves through the parameters, VALUE changes them, EXIT goes back (E)'),
         this.key('mod', 'MOD', () => this.notInEditor('MODIFIERS'), 'Modifiers (not decoded yet)'),
         this.key('io', 'I/O SETUP', () => this.pressIo(), 'I/O Setup: MIDI settings of the editor (◄ ► for CONTROL and AUDIO) (I)'),
         this.key('utility', 'UTILITY', () => this.pressUtility(), 'Utility: send or receive the User bank (U)')));
@@ -1272,9 +1449,17 @@ export class App {
     const where = `Col ${c + 1} row ${r + 1}`;
     if (b) {
       const name = BLOCKS.find((x) => x.id === b.block)!.label;
-      return `${where} · ${name}${b.subs ? ` · ${this.edit.subAlgo(b)}` : ''}`;
+      return `${where} · ${name}${b.subs ? ` · ${this.edit.subAlgo(b)}` : ''}${this.edit.bypassed(v) ? ' · bypassed' : ''}${this.choiceText()}`;
     }
-    return `${where} · ${v === PIPE ? 'pipeline' : v ? `code ${hex2(v)}h` : 'empty'}`;
+    return `${where} · ${v === PIPE ? 'pipeline' : v ? `code ${hex2(v)}h` : 'empty'}${this.choiceText()}`;
+  }
+
+  /** The ROUTING choice waiting for ENTER, in words. */
+  private choiceText(): string {
+    const k = this.routeChoice;
+    if (this.mode !== 'effects' || this.fxTab !== 'routing' || k === null) return '';
+    const b = routedBlock(k);
+    return ` · ENTER sets ${b ? BLOCKS.find((x) => x.id === b.block)!.label : k === PIPE ? 'a pipeline' : 'empty'}`;
   }
 
   jumpTo(offset: number): void {
@@ -1369,9 +1554,9 @@ export class App {
         h('div', { class: 'midi-title', text: 'TEMPO' }), h('div', { class: 'silk', text: 'GLOBAL TEMPO VIA MIDI' }), this.tempoInfo, close),
       h('div', { class: 'dlg-ctls' },
         ctl('BPM', this.bpmField.el, '20–300'),
-        ctl('SOURCE', this.tempoChSel, 'as TEMPO on the unit'),
+        ctl('SOURCE', this.tempoChSel, 'As TEMPO on the unit'),
         this.buildClockCtl(),
-        h('div', { class: 'tempo-ctl' }, h('div', { class: 'silk', text: ' ' }), this.btns.tempo, h('div', { class: 'tempo-note', text: 'send now' }))),
+        h('div', { class: 'tempo-ctl' }, h('div', { class: 'silk', text: ' ' }), this.btns.tempo, h('div', { class: 'tempo-note', text: 'Send now' }))),
       h('div', { class: 'tempo-help' }, h('div', { class: 'silk', text: 'SETUP ON THE G-FORCE (ONCE)' }), steps,
         h('div', { class: 'tempo-note', text: 'The G-Force has no MIDI clock input (manual p.55); it takes the tempo as presses of its TEMPO control (p.31).' })));
     close.addEventListener('click', () => dlg.close());
@@ -1390,9 +1575,10 @@ export class App {
         h('div', { class: 'midi-title', text: 'SETTINGS' }), h('div', { class: 'silk', text: 'AS IN I/O SETUP → MIDI ON THE G-FORCE' }), close),
       h('div', { class: 'dlg-ctls' },
         ctl('SYSEX ID', this.idSel, '0–126, for dumps'),
-        ctl('BANK SEL', this.pcSel, 'what choosing a preset sends'),
+        ctl('BANK SEL', this.pcSel, 'What choosing a preset sends'),
         ctl('SIZE', this.sizeField.el, 'Bank size, 1–128'),
-        ctl('RECALL', this.buildDirectCtl(), 'editor option')),
+        ctl('RECALL', this.buildDirectCtl(), 'Editor option'),
+        ctl('SEND GAP', this.buildSendGapCtl(), 'Between blocks of SEND BANK.\nSet a higher value if the unit\nreports MIDI TO MEM ERROR')),
       this.mapNote);
     close.addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
@@ -1405,6 +1591,14 @@ export class App {
     this.directBox.addEventListener('change', () => { this.recallDirect = this.directBox.checked; this.saveSettings(); this.render(); });
     return h('label', { class: 'clock-check', title: 'On the Recall page, VALUE (wheel or ↑/↓) recalls each preset at once. The unit itself waits for ENTER.' },
       this.directBox, h('span', { text: 'WITHOUT ENTER' }));
+  }
+
+  private buildSendGapCtl(): HTMLElement {
+    this.sendGapSel = h('select', { 'aria-label': 'Send gap', title: 'Time between the blocks of SEND BANK. If the G-Force stops with MIDI TO MEM ERROR or waits for more data, choose a longer gap.' });
+    for (const g of SEND_GAPS) this.sendGapSel.append(h('option', { value: String(g), text: `${g} ms${g === SEND_GAP_DEFAULT ? ' (default)' : ''}` }));
+    this.sendGapSel.value = String(this.sendGap);
+    this.sendGapSel.addEventListener('change', () => { this.sendGap = Number(this.sendGapSel.value); this.saveSettings(); });
+    return this.sendGapSel;
   }
 
   openSettingsDialog(): void {
@@ -1429,7 +1623,7 @@ export class App {
     return h('div', { class: 'tempo-ctl' },
       h('label', { class: 'silk clock-check', title: 'Measure the tempo of incoming MIDI clock and send it to the G-Force' }, this.clockBox, ' FOLLOW MIDI CLOCK'),
       this.clockSel,
-      h('div', { class: 'tempo-note', text: 'clock input' }));
+      h('div', { class: 'tempo-note', text: 'Clock input' }));
   }
 
   setFollowClock(on: boolean): void {
@@ -1528,11 +1722,35 @@ export class App {
   }
 
   private wireKeyboard(): void {
+    // Store page: the system copy, cut and paste work on the name (⌘C / ⌘X / ⌘V, Ctrl on Windows).
+    const storeClip = (e: ClipboardEvent, cut: boolean) => {
+      if (this.mode !== 'store' || !e.clipboardData) return;
+      const t = e.target as HTMLElement;
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) return;
+      e.clipboardData.setData('text/plain', this.storeName);
+      e.preventDefault();
+      if (cut) {
+        this.storeField = 1;
+        this.storeName = '';
+        this.storeCursor = 0;
+        this.render();
+      }
+    };
+    document.addEventListener('copy', (e) => storeClip(e, false));
+    document.addEventListener('cut', (e) => storeClip(e, true));
+    document.addEventListener('paste', (e) => {
+      if (this.mode !== 'store' || !e.clipboardData) return;
+      const t = e.target as HTMLElement;
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) return;
+      e.preventDefault();
+      this.pasteName(e.clipboardData.getData('text/plain'));
+    });
     document.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (this.tempoDialog.open || this.settingsDialog.open) return;
       if (t.classList?.contains('knob-body')) return;
+      if (this.mode === 'store' && this.storeKey(e)) return e.preventDefault();
       const k = e.key.toLowerCase();
       const list = this.mode === 'recall' || this.mode === 'store';
       const menu = this.isMenu;
@@ -1590,14 +1808,11 @@ export class App {
         break;
       case 'store':
         bb = String(this.storeTarget + 1);
-        presetPage(lcd, {
-          title: 'Store', leftLabel: 'INTO:',
-          left: textBox(this.bank.used(this.storeTarget)
-            ? ['REPLACES', this.presetName(this.storeTarget).toUpperCase(), '', 'ENTER: STORE']
-            : ['EMPTY SLOT', '', '', 'ENTER: STORE']),
-          bank: 'USER', cardLabel: 'CARD 1', focus: 2, number: this.storeTarget + 1, name: this.edit.name || '- no name -',
+        storePage(lcd, {
+          number: this.storeTarget + 1, empty: !this.bank.used(this.storeTarget), name: this.storeName,
+          field: this.storeField, nameCursor: this.storeCursor, letter: this.storeLetter, caps: this.storeCaps,
         });
-        label = `Store ${this.edit.name} into User ${this.storeTarget + 1}`;
+        label = `Store ${this.storeName} into User ${this.storeTarget + 1}${this.bank.used(this.storeTarget) ? `, replacing ${this.presetName(this.storeTarget)}` : ' (empty)'}`;
         break;
       case 'edit': {
         const e = this.edit, storedPreset = this.bank.preset(this.current);
@@ -1651,8 +1866,10 @@ export class App {
           const col: GridCell[] = [];
           for (let r = 0; r < ROUTING_ROWS; r++) {
             const v = e.cell(c, r);
-            const b = routedBlock(v);
-            col.push(v === 0 ? { kind: 'empty' } : v === PIPE ? { kind: 'pipe' } : { kind: 'block', text: b ? b.short : hex2(v) });
+            const pending = this.fxTab === 'routing' && this.routeChoice !== null && this.routeCursor.c === c && this.routeCursor.r === r;
+            const shown = pending ? this.routeChoice! : v;
+            const cell: GridCell = shown === 0 ? { kind: 'empty' } : shown === PIPE ? { kind: 'pipe' } : { kind: 'block', text: routedBlock(shown)?.short ?? hex2(shown) };
+            col.push(pending ? { ...cell, pending } : cell);
           }
           cells.push(col);
         }

@@ -123,14 +123,18 @@ up to a minute. The billboard shows the progress in percent.
 G-Force go to **Utility → MIDI to User Bank** and press **Enter** twice, so it
 waits for data. Then press **SEND BANK**. This replaces **all** User presets.
 A faulty transfer can leave the User bank empty, so keep the backup.
+Sending a full bank takes about 2½ minutes at the default **SEND GAP** of
+150 ms (SETTINGS…); keep the editor's tab in front meanwhile. If the G-Force
+shows MIDI TO MEM ERROR, or stays on WAIT… after the editor has finished,
+choose a longer gap and send again.
 
 ## Using the panel
 
 | Control | What it does |
 |---|---|
 | RECALL | as on the unit (manual p.17): PARAMETER moves the cursor between SELECT, BANK and PRESET (its label is inverted); VALUE changes that field (BANK switches ROM / USER / CARD 1–6, PRESET previews); ENTER recalls on the G-Force (a User preset is also loaded into the edit buffer). The SELECT grid shows ALL and the blocks the preset uses, at the unit's fixed places (CPR FIL / PAN PIT DLY / DRV CHO REV): from the data for User presets, from the ROM dumps for ROM presets (all 225), blank for card presets. SELECT stays on ALL: partial recall is on the unit only. The red billboard keeps the number of the preset recalled until ENTER recalls another, as on the unit. Option: tick **RECALL WITHOUT ENTER** in SETTINGS… and VALUE (wheel or ↑/↓) recalls each preset at once |
-| STORE | VALUE chooses the target slot, ENTER stores the edit buffer there |
-| EFFECTS | the Effects display, drawn like the unit's: "Eff." with the MIX / EDIT / ROUTING / LAYOUT tabs, the In and OUT bars and the edited User preset's block diagram (CPR, FIL, PAN, PIT, DLY, DRV, CHO, REV boxes, as named on the unit, wired through the 8 × 4 routing grid). ◄ ► switch EDIT and ROUTING (MIX and LAYOUT are on the unit only). On EDIT, PARAMETER moves the cursor from block to block; on ROUTING, over every cell. ENTER on a block opens its Edit page, laid out like the unit's: the title (e.g. REVERB - ADVANCED), the decoded parameters under the unit's section headings (for the Advanced Reverb: MASTER SECTION, ROOM SETTINGS, DECAY SETTINGS, GLOBAL), and a bar with the value under it. PARAMETER moves through the parameters, VALUE changes them, and EXIT goes back to the diagram. A block with nothing decoded yet opens on its raw bytes (PRESET DATA - RAW). The routing itself is read-only: change it on the unit |
+| STORE | the Store page, drawn like the unit's: the STORE / DELETE tabs, ▶USER nn (◂EMPTY▸ for an empty slot), the name and the letterbox. As on the unit, PARAMETER moves ▶ between the preset number and the name. On the number, VALUE chooses the target slot and ENTER stores the edit buffer there (asking before it replaces a stored preset). On the name, VALUE moves through the letterbox and ENTER writes the letter at the underlined character (CAP switches lower case, INS inserts a space, DEL deletes, ◄ ► move along the name); DONE stores with the new name. The computer keyboard works too: type to replace the name (or press ← → or Tab to move to the name and edit it; typed characters are inserted), ← → move along the name, Backspace (the Mac delete key) and Delete work like DEL (delete the character at the cursor), Home / End jump, Enter stores. Copy, cut and paste (⌘C / ⌘X / ⌘V, or Ctrl) work on the name: copy takes the whole name, cut empties it, paste replaces the name from the number field or inserts at the cursor on the name, keeping only the characters a name can hold |
+| EFFECTS | the Effects display, drawn like the unit's: "Eff." with the MIX / EDIT / ROUTING / LAYOUT tabs, the In and OUT bars and the edited User preset's block diagram (CPR, FIL, PAN, PIT, DLY, DRV, CHO, REV boxes, as named on the unit, wired through the 8 × 4 routing grid). ◄ ► switch EDIT and ROUTING (MIX and LAYOUT are on the unit only). On EDIT, PARAMETER moves the cursor from block to block; on ROUTING, over every cell. ENTER on a block opens its Edit page, laid out like the unit's: the title (e.g. REVERB - ADVANCED), the decoded parameters under the unit's section headings (for the Advanced Reverb: MASTER SECTION, ROOM SETTINGS, DECAY SETTINGS, GLOBAL), and a bar with the value under it. PARAMETER moves through the parameters, VALUE changes them, and EXIT goes back to the diagram. A block with nothing decoded yet opens on its raw bytes (PRESET DATA - RAW). On ROUTING, as on the unit, every empty cell is marked with four corner brackets, VALUE dials the cell under the cursor (empty, pipeline, or a block not already in the grid; drawn with a dotted frame until set) and ENTER sets it; a block key inserts that block at the cursor. A block's settings are kept when it is inserted, as on the unit. An empty column between blocks breaks the chain and mutes the preset on the unit; it is drawn as the unit draws it, with no wire across it. STORE and send the bank as for any edit |
 | GATE … REVERB | step through that block's decoded parameters: its own first, then GLOBAL (MIX LEVEL, IN LEVEL, OUT LEVEL where the block has them, MUTE MODE). GATE: MODE, THRESHOLD, MAX DAMPING, REL.RATE, LEVEL. COMPRESS: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN and OUT LEVEL. Some depend on the sub-algorithm and appear only there: DELAY One-tap TIME, TEMPO, FEEDBACK, PAN, LOCUT, HICUT; PITCH Fixed 1 Voice PITCH; PAN+TREM Simple Tremolo and Simple Panner SPEED, TEMPO (and the Tremolo's DEPTH); DELAY Dual LINE 1/2 TIME and TEMPO; PITCH Dual Detune VOICE1/2 DELAY; CHORUS Classic and Advanced SPEED, TEMPO, DEPTH, and Advanced's DELAY, GOLDEN RATIO, PHASE REVERSE, CURVE, PHASE; COMPRESS KNEE MODE and RELEASE only in Advanced; REVERB Advanced: all fifteen of its page (ROOM TYPE … DIFFUSE, with DECAY TIME). |
 | I/O SETUP | MIDI, CONTROL and AUDIO pages (◄ ►), as on the unit. The MIDI page shows and edits the editor's settings (Basic channel, Program change, Bank selection, Bank size, SysEx ID), which must match the unit's; Mapping mode must be External on the unit. CONTROL and AUDIO are listed but set on the unit only |
 | UTILITY | CONFIG and BILLBOARD pages (◄ ►), as on the unit. In CONFIG, USER BANK TO MIDI (the editor receives) and MIDI TO USER BANK (the editor sends) run with ENTER; the other items are on the unit only. Tuner MIDI Out must be Off on the unit for dumps (manual p.29) |
@@ -146,17 +150,23 @@ recalled (or being edited); an outlined row is the one the Recall page
 previews or STORE targets, which ENTER acts on.
 
 Keyboard shortcuts: `R` recall, `S` store, `E` effects, `U` utility, `I` I/O setup, `T` tempo, `Enter`,
-`Esc` exit, ↑/↓ and ←/→ turn the wheels, `Delete` clears the selected slot.
+`Esc` exit, ↑/↓ and ←/→ turn the wheels, `Delete` clears the selected slot. On the Store page
+the keys type the name instead (see STORE above).
 
 ## Assumptions to verify on hardware
 
-Everything has been tested against the dumps in `docs/samples/` (four User banks A–D, and all 225 ROM presets copied to the User bank in three dumps, which check the ROM names, routings and modifier links) and a
+Everything has been tested against the dumps in `docs/samples/` (four User banks A–D; all 225 ROM presets copied to the User bank in three dumps, which check the ROM names, routings and modifier links; and routings built on the unit, `gforce-routing-1.syx` and `-2.syx`) and a
 simulated unit, not against the G-Force receiving data.
 
-1. **Receiving a dump**: it isn't known whether the G-Force accepts a bank
-   sent this way. The editor sends the header and then each block 60 ms apart
-   (a block takes about 44 ms at MIDI speed). If the unit reports an error,
-   the gap or the order may need to change (`SEND_GAP_MS` in `src/app.ts`).
+1. **Receiving a dump**: works on the user's unit with the editor handing
+   each block to MIDI only when it is due, 150 ms apart (SEND GAP in
+   SETTINGS…; 60–400 ms; a block takes about 44 ms at MIDI speed), over a
+   network MIDI session: a 952-block bank the unit had sent loaded. The first
+   sends, with every block queued at once 60 ms apart, failed: one ended in
+   MIDI TO MEM ERROR (the unit then clears all User presets), one with the
+   unit waiting for blocks that never came. Shorter gaps and other MIDI
+   interfaces are untested. Keep the tab in front while sending: a background
+   tab slows the send down.
 2. **SysEx ID**: the byte after `00 20 1F` is taken as the I/O Setup SysEx ID.
    Only ID 0 has been seen. Incoming dumps with another ID are ignored.
 3. **Block count and index**: the count is taken as two 7-bit bytes, and the
@@ -184,7 +194,8 @@ simulated unit, not against the G-Force receiving data.
 10. **Panel look**: the colours and the Recall and parameter screens follow
    photos of a real unit (yellow-green LCD, red billboard LEDs and key LEDs,
    green meters). The LCD resolution (240 × 100 dots here), the fonts and the
-   Store, Utility and Routing screens are approximations. The SELECT grid's
+   Utility and Routing screens are approximations; the Store page follows a
+   photo of the unit's. The SELECT grid's
    fixed block places come from one photo (ROM 7: CPR FIL / PIT / REV) and
    the block-code order; PAN, DLY, DRV and CHO's places are inferred.
 11. **Routing and sub-algorithms**: found by comparing ROM 1–225
@@ -269,6 +280,26 @@ simulated unit, not against the G-Force receiving data.
 17. **Dual Two-tap**: cards 2-45 and ROM 157 place both DELAY LINE pages
    (Time 1/2, Tempo 1/2, Feedback 1), line by line; Feedback 2 and the
    rest of each line aren't placed yet.
+18. **Routing edits**: the editor writes what the unit wrote for the same
+   edits in `docs/samples/gforce-routing-*.syx` (the cell and bit 0 of the
+   block's state byte; an inserted block loses bypass), and the tests check
+   that. On the user's unit a bank with three routings made in the editor
+   loaded, its Routing display showed them as sent, and they played as
+   expected:
+   - a Delay added after the Reverb (CPR → REV → DLY): the Delay is heard;
+   - a Reverb moved past an empty column (CPR, empty, REV): **no sound at
+     all**. The unit lets you build such a gap itself (routing-2, User 91)
+     and draws it as a break: a short stub after CPR, one before REV, nothing
+     across the empty column. The editor draws it the same way. No ROM or
+     card preset has a gap;
+   - a pipeline beside the Reverb (drawn as a parallel path to OUT): a
+     shorter reverb, as the dry path mixes in.
+
+   Still unknown: whether a pipeline in an otherwise empty column closes the
+   gap (the editor draws it as a wire through), whether the unit's
+   VALUE wheel offers the pipeline (the editor does, since ROM presets use
+   it), and whether the bytes come back unchanged when the unit sends the
+   bank.
 
 Bytes the editor doesn't understand are kept exactly as received. A received
 bank that is sent back unedited is byte-identical.

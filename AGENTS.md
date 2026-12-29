@@ -64,8 +64,9 @@ Rules for all apps:
   "Assumptions to verify on hardware" in the app's README.
 - **No hardware tests yet.** Everything has been tested against simulated
   units, not hardware (the JMP-1, G-Force, MP-1 and Switchblade tests do use dumps
-  recorded from real units, and Switchblade `0A` writes work on the user's
-  8B). Don't claim other hardware behaviour is verified.
+  recorded from real units, Switchblade `0A` writes work on the user's
+  8B, and a G-Force User bank sent 150 ms per block loads on the user's
+  unit). Don't claim other hardware behaviour is verified.
 - **Rack look.** The UI is a 19" rack: the unit's front panel, a value strip
   (not in the G-Force editor, whose LCD pages show the values, nor in the
   MP-1 and JMP-1 editors, where labels are typed in the list; the Switchblade
