@@ -1,0 +1,369 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Alessandro Pilotti -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  SysEx capture: a standalone, receive-only page that records every System Exclusive
+  message arriving on a MIDI input and saves them in one .zip. It belongs to no editor:
+  use it to see exactly what a unit sends (a dump that stops early, a new unit to decode).
+
+  It never sends anything. Web MIDI hands over whole SysEx messages, so what is recorded
+  is what the browser received, with the time each one arrived.
+
+  The .zip (stored, no compression) holds:
+    <name>.syx          every SysEx message, in arrival order (load it in an editor or a librarian)
+    <name>-messages.txt one line per message: number, time, gap, input, length, bytes
+    <name>-summary.txt  browser, ports, counts, lengths, headers, gaps, suspicious messages
+    <name>-other.txt    the other MIDI messages, when "Also record other MIDI messages" is on
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SysEx Capture</title>
+    <style>
+      :root { color-scheme: dark; --bg: #141416; --panel: #1f2023; --edge: #34353a; --ink: #e6e6e6; --dim: #8c8f96; --ok: #6fd66f; --warn: #ffb21a; --err: #ff5a40; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+      main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+      h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: 0.04em; text-transform: uppercase; }
+      h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+      section { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+      .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+      .dim { color: var(--dim); font-size: 13px; }
+      select, button, input { font: inherit; color: var(--ink); background: #2a2b30; border: 1px solid #45464d; border-radius: 3px; padding: 5px 8px; }
+      select { min-width: 260px; }
+      button { cursor: pointer; font-weight: 700; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      button.big { padding: 10px 22px; font-size: 16px; background: #2d4a2d; border-color: #4f8a4f; }
+      button.stop { background: #4a2d2d; border-color: #8a4f4f; }
+      label { display: inline-flex; gap: 6px; align-items: center; }
+      #status { margin: 10px 0 0; font-weight: 700; font-size: 15px; }
+      .steps { margin: 0 0 4px; padding-left: 22px; }
+      .steps li { margin-bottom: 4px; }
+      .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+      .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .stat { padding: 8px 10px; background: #17181b; border: 1px solid var(--edge); border-radius: 3px; }
+      .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+      pre { margin: 0; padding: 8px; background: #0d0e10; border: 1px solid var(--edge); font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre-wrap; overflow: auto; }
+      #log { height: 280px; }
+      #summary { max-height: 320px; }
+      footer { margin: 24px 0 0; color: var(--dim); font-size: 12px; }
+      a { color: #8fbde6; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>SysEx Capture</h1>
+      <div class="dim">Records every System Exclusive message a MIDI unit sends, and saves them in one .zip. Receive-only: this page never sends anything.</div>
+
+      <section>
+        <h2>How to use it</h2>
+        <ol class="steps">
+          <li>Use Chrome, Edge or Opera (Firefox asks for a site permission add-on). Press <b>CONNECT</b> and allow MIDI with System Exclusive.</li>
+          <li>Pick the <b>MIDI input</b> the unit is connected to (or <b>All inputs</b>).</li>
+          <li>Press <b>START</b>, then start the dump on the unit. Keep this tab in front.</li>
+          <li>When the unit has finished, press <b>STOP</b>, then <b>SAVE .ZIP</b>, and send the file back.</li>
+        </ol>
+      </section>
+
+      <section>
+        <div class="row">
+          <button id="connect">CONNECT</button>
+          <label>MIDI input <select id="input" disabled aria-label="MIDI input"></select></label>
+          <label class="dim"><input type="checkbox" id="other" /> Also record other MIDI messages</label>
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <button id="start" class="big" disabled>START</button>
+          <button id="stop" class="big stop" disabled>STOP</button>
+          <button id="save" disabled>SAVE .ZIP</button>
+          <button id="clear" disabled>CLEAR</button>
+        </div>
+        <div id="status" class="dim">Press CONNECT.</div>
+      </section>
+
+      <section>
+        <h2>Received</h2>
+        <div class="stats">
+          <div class="stat"><span class="dim">SysEx messages</span><b id="sCount">0</b></div>
+          <div class="stat"><span class="dim">SysEx bytes</span><b id="sBytes">0</b></div>
+          <div class="stat"><span class="dim">Other messages</span><b id="sOther">0</b></div>
+          <div class="stat"><span class="dim">Suspicious</span><b id="sBad">0</b></div>
+          <div class="stat"><span class="dim">Longest gap</span><b id="sGap">–</b></div>
+          <div class="stat"><span class="dim">Last message</span><b id="sLast">–</b></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Summary</h2>
+        <pre id="summary">Nothing received yet.</pre>
+      </section>
+
+      <section>
+        <h2>Messages</h2>
+        <pre id="log"></pre>
+      </section>
+
+      <footer>© 2026 Alessandro Pilotti · AGPL-3.0-or-later · part of the <a href="../">Web MIDI rack gear editors</a> · open source on <a href="https://github.com/alexpilotti/webmidi-rackgear-editors">GitHub</a>.</footer>
+    </main>
+
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+      const ms = (t) => `${(t / 1000).toFixed(3)} s`;
+      const LOG_LINES = 400;     // shown on the page; the .zip has every message
+      const SHOW_BYTES = 24;     // bytes shown per message on the page
+
+      const st = {
+        access: null, capturing: false, t0: 0, started: null, stopped: null,
+        sysex: [],               // { t, port, data }
+        other: [],               // { t, port, data }
+        otherCount: 0, otherKinds: new Map(),
+        lines: [],
+      };
+
+      function status(text, cls = 'dim') { const s = $('status'); s.textContent = text; s.className = cls; }
+
+      // ---- MIDI
+      async function connect() {
+        if (!navigator.requestMIDIAccess) return status('This browser has no Web MIDI. Use Chrome, Edge or Opera.', 'err');
+        try {
+          st.access = await navigator.requestMIDIAccess({ sysex: true });
+        } catch (e) {
+          return status(`MIDI access refused (${e.message}). Allow MIDI with System Exclusive for this page, then press CONNECT again.`, 'err');
+        }
+        st.access.onstatechange = () => fillInputs();
+        fillInputs();
+        $('connect').textContent = 'RESCAN';
+        status('Connected. Pick the MIDI input, then press START.', 'ok');
+      }
+
+      function fillInputs() {
+        const sel = $('input'), keep = sel.value;
+        sel.textContent = '';
+        const ins = [...st.access.inputs.values()];
+        if (ins.length > 1) sel.append(new Option('All inputs', '*'));
+        for (const p of ins) sel.append(new Option(p.name + (p.manufacturer ? ` (${p.manufacturer})` : ''), p.id));
+        if (!ins.length) sel.append(new Option('No MIDI input found', ''));
+        if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+        sel.disabled = !ins.length || st.capturing;
+        $('start').disabled = !ins.length || st.capturing;
+        listen();
+      }
+
+      /** Listen on the chosen input(s) only; other inputs get no handler. */
+      function listen() {
+        if (!st.access) return;
+        const want = $('input').value;
+        for (const p of st.access.inputs.values()) p.onmidimessage = want === '*' || p.id === want ? (e) => receive(p, e) : null;
+      }
+
+      function receive(port, e) {
+        if (!st.capturing) return;
+        const t = e.timeStamp - st.t0, data = new Uint8Array(e.data);
+        if (data[0] === 0xf0) {
+          st.sysex.push({ t, port: port.name, data });
+          addLine(st.sysex.length, t, port.name, data);
+        } else {
+          st.otherCount++;
+          const kind = data[0] >= 0xf0 ? data[0] : data[0] & 0xf0;
+          st.otherKinds.set(kind, (st.otherKinds.get(kind) ?? 0) + 1);
+          if ($('other').checked) st.other.push({ t, port: port.name, data });
+        }
+        scheduleStats();
+      }
+
+      function addLine(n, t, port, data) {
+        const prev = st.sysex.length > 1 ? st.sysex[st.sysex.length - 2].t : null;
+        const gap = prev === null ? '' : ` +${(t - prev).toFixed(0)} ms`;
+        const bad = problems(data);
+        const shown = hex(data.slice(0, SHOW_BYTES)) + (data.length > SHOW_BYTES ? ' …' : '');
+        st.lines.push(`#${n}  ${ms(t)}${gap}  ${data.length} bytes${bad.length ? `  !! ${bad.join(', ')}` : ''}\n    ${shown}`);
+        if (st.lines.length > LOG_LINES) st.lines.shift();
+      }
+
+      /** What is wrong with a SysEx message, if anything. */
+      function problems(d) {
+        const out = [];
+        if (d[d.length - 1] !== 0xf7) out.push('no F7 at the end');
+        for (let i = 1; i < d.length - 1; i++) if (d[i] >= 0x80) { out.push(`status byte ${d[i].toString(16).toUpperCase()} at ${i}`); break; }
+        if (d.length < 4) out.push('too short');
+        return out;
+      }
+
+      // ---- Stats and summary
+      let statsTimer = 0;
+      function scheduleStats() {
+        if (!statsTimer) statsTimer = setTimeout(() => { statsTimer = 0; renderStats(); }, 150);
+      }
+
+      function gaps() {
+        let longest = 0, at = 0;
+        for (let i = 1; i < st.sysex.length; i++) {
+          const g = st.sysex[i].t - st.sysex[i - 1].t;
+          if (g > longest) { longest = g; at = i + 1; }
+        }
+        return { longest, at };
+      }
+
+      function summaryText() {
+        const L = [];
+        const sx = st.sysex;
+        const bytes = sx.reduce((n, m) => n + m.data.length, 0);
+        L.push(`SysEx messages: ${sx.length}, ${bytes} bytes`);
+        if (st.started) L.push(`Started ${st.started.toISOString()}${st.stopped ? `, stopped ${st.stopped.toISOString()}` : ' (still recording)'}`);
+        if (sx.length) {
+          L.push(`First at ${ms(sx[0].t)}, last at ${ms(sx[sx.length - 1].t)}, spread over ${ms(sx[sx.length - 1].t - sx[0].t)}`);
+          const g = gaps();
+          if (sx.length > 1) L.push(`Longest gap: ${g.longest.toFixed(0)} ms, before message #${g.at}`);
+          // Lengths: a dump of equal blocks shows one length; a short or long one stands out.
+          const lengths = new Map();
+          for (const m of sx) lengths.set(m.data.length, (lengths.get(m.data.length) ?? 0) + 1);
+          L.push('', 'Lengths (bytes × messages):');
+          for (const [len, n] of [...lengths].sort((a, b) => b[1] - a[1])) L.push(`  ${String(len).padStart(6)} × ${n}`);
+          // Headers: the first 6 bytes (F0, manufacturer ID, and usually device and command).
+          const heads = new Map();
+          for (const m of sx) { const k = hex(m.data.slice(0, 6)); heads.set(k, (heads.get(k) ?? 0) + 1); }
+          L.push('', 'Headers (first 6 bytes × messages):');
+          for (const [k, n] of [...heads].sort((a, b) => b[1] - a[1]).slice(0, 20)) L.push(`  ${k.padEnd(18)} × ${n}`);
+          if (heads.size > 20) L.push(`  … ${heads.size - 20} more`);
+          const bad = sx.map((m, i) => ({ i, p: problems(m.data) })).filter((x) => x.p.length);
+          L.push('', `Suspicious messages: ${bad.length}`);
+          for (const b of bad.slice(0, 50)) L.push(`  #${b.i + 1}: ${b.p.join(', ')}`);
+          if (bad.length > 50) L.push(`  … ${bad.length - 50} more`);
+        }
+        L.push('', `Other MIDI messages: ${st.otherCount}${st.otherCount && !$('other').checked ? ' (counted, not recorded)' : ''}`);
+        const names = { 0x80: 'note off', 0x90: 'note on', 0xa0: 'poly pressure', 0xb0: 'control change', 0xc0: 'program change', 0xd0: 'channel pressure', 0xe0: 'pitch bend', 0xf1: 'MTC quarter frame', 0xf2: 'song position', 0xf3: 'song select', 0xf6: 'tune request', 0xf8: 'clock', 0xfa: 'start', 0xfb: 'continue', 0xfc: 'stop', 0xfe: 'active sensing', 0xff: 'reset' };
+        for (const [k, n] of [...st.otherKinds].sort((a, b) => b[1] - a[1])) L.push(`  ${(names[k] ?? k.toString(16).toUpperCase()).padEnd(18)} × ${n}`);
+        return L.join('\n');
+      }
+
+      function renderStats() {
+        const sx = st.sysex;
+        $('sCount').textContent = sx.length;
+        $('sBytes').textContent = sx.reduce((n, m) => n + m.data.length, 0);
+        $('sOther').textContent = st.otherCount;
+        const bad = sx.filter((m) => problems(m.data).length).length;
+        $('sBad').textContent = bad;
+        $('sBad').className = bad ? 'err' : '';
+        $('sGap').textContent = sx.length > 1 ? `${gaps().longest.toFixed(0)} ms` : '–';
+        $('summary').textContent = sx.length || st.otherCount ? summaryText() : 'Nothing received yet.';
+        const log = $('log'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+        log.textContent = st.lines.join('\n');
+        if (atEnd) log.scrollTop = log.scrollHeight;
+        $('save').disabled = !sx.length && !st.otherCount;
+        $('clear').disabled = st.capturing || (!sx.length && !st.otherCount);
+      }
+
+      // "Last message n s ago" while recording: shows when the unit has stopped sending.
+      setInterval(() => {
+        if (!st.capturing) return;
+        const last = st.sysex.at(-1);
+        $('sLast').textContent = last ? `${((performance.now() - st.t0 - last.t) / 1000).toFixed(1)} s ago` : '–';
+      }, 250);
+
+      // ---- Start, stop, clear
+      function start() {
+        st.sysex = []; st.other = []; st.otherCount = 0; st.otherKinds = new Map(); st.lines = [];
+        st.t0 = performance.now(); st.started = new Date(); st.stopped = null;
+        st.capturing = true;
+        listen();
+        $('start').disabled = true; $('stop').disabled = false; $('input').disabled = true; $('other').disabled = true;
+        renderStats();
+        status('Recording. Start the dump on the unit now; press STOP when it has finished.', 'warn');
+      }
+
+      function stop() {
+        st.capturing = false; st.stopped = new Date();
+        $('start').disabled = false; $('stop').disabled = true; $('input').disabled = false; $('other').disabled = false;
+        renderStats();
+        $('sLast').textContent = '–';
+        status(st.sysex.length ? `Stopped: ${st.sysex.length} SysEx messages. Press SAVE .ZIP.` : 'Stopped: no SysEx received. Check the input and the cable, and that the unit sends to this port.', st.sysex.length ? 'ok' : 'err');
+      }
+
+      function clearAll() {
+        st.sysex = []; st.other = []; st.otherCount = 0; st.otherKinds = new Map(); st.lines = []; st.started = null; st.stopped = null;
+        renderStats();
+        status('Cleared. Press START to record again.');
+      }
+
+      // ---- Zip (stored, no compression), so everything goes back as one file.
+      const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+      const crc32 = (d) => { let c = 0xffffffff; for (const x of d) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      function zip(files) {
+        const enc = new TextEncoder(), parts = [], dir = [];
+        const now = new Date();
+        const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+        const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+        let offset = 0;
+        const head = (sig, n) => { const b = new DataView(new ArrayBuffer(n)); b.setUint32(0, sig, true); return b; };
+        for (const f of files) {
+          const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+          const l = head(0x04034b50, 30);
+          l.setUint16(4, 20, true); l.setUint16(10, time, true); l.setUint16(12, date, true);
+          l.setUint32(14, crc, true); l.setUint32(18, data.length, true); l.setUint32(22, data.length, true); l.setUint16(26, name.length, true);
+          const c = head(0x02014b50, 46);
+          c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+          c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+          c.setUint32(42, offset, true);
+          parts.push(l, name, data);
+          dir.push(c, name);
+          offset += 30 + name.length + data.length;
+        }
+        const size = dir.reduce((n, x) => n + x.byteLength, 0);
+        const e = head(0x06054b50, 22);
+        e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, offset, true);
+        return new Blob([...parts, ...dir, e], { type: 'application/zip' });
+      }
+
+      function save() {
+        const d = st.started ?? new Date(), pad = (n) => String(n).padStart(2, '0');
+        const tag = `sysex-capture-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+        const enc = new TextEncoder();
+        const all = new Uint8Array(st.sysex.reduce((n, m) => n + m.data.length, 0));
+        let o = 0;
+        for (const m of st.sysex) { all.set(m.data, o); o += m.data.length; }
+        const msgLines = st.sysex.map((m, i) => {
+          const gap = i ? `+${(m.t - st.sysex[i - 1].t).toFixed(1)} ms` : '';
+          const bad = problems(m.data);
+          return `#${i + 1}\t${m.t.toFixed(1)} ms\t${gap}\t${m.port}\t${m.data.length} bytes${bad.length ? `\t!! ${bad.join(', ')}` : ''}\n${hex(m.data)}`;
+        });
+        const ports = st.access ? [...st.access.inputs.values()].map((p) => `  in:  ${p.name} | ${p.manufacturer || '-'} | version ${p.version || '-'} | ${p.state}/${p.connection}`)
+          .concat([...st.access.outputs.values()].map((p) => `  out: ${p.name} | ${p.manufacturer || '-'} | version ${p.version || '-'} | ${p.state}/${p.connection}`)) : [];
+        const sel = $('input');
+        const env = [
+          `SysEx Capture, ${new Date().toISOString()}`,
+          `Page: ${location.href}`,
+          `Browser: ${navigator.userAgent}`,
+          `Platform: ${navigator.platform}`,
+          `Recorded input: ${sel.selectedOptions[0]?.text ?? '-'}`,
+          'MIDI ports:', ...ports, '',
+        ];
+        const files = [
+          { name: `${tag}.syx`, data: all },
+          { name: `${tag}-messages.txt`, data: enc.encode(msgLines.join('\n') + '\n') },
+          { name: `${tag}-summary.txt`, data: enc.encode(env.join('\n') + '\n' + summaryText() + '\n') },
+        ];
+        if (st.other.length) {
+          files.push({ name: `${tag}-other.txt`, data: enc.encode(st.other.map((m) => `${m.t.toFixed(1)} ms\t${m.port}\t${hex(m.data)}`).join('\n') + '\n') });
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(zip(files));
+        a.download = `${tag}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        status(`Saved ${tag}.zip to your downloads folder.`, 'ok');
+      }
+
+      $('connect').onclick = connect;
+      $('input').onchange = listen;
+      $('start').onclick = start;
+      $('stop').onclick = stop;
+      $('save').onclick = save;
+      $('clear').onclick = clearAll;
+      window.addEventListener('beforeunload', (e) => { if (st.capturing || st.sysex.length) e.preventDefault(); });
+
+      // For testing without hardware: window.capture.receive({ name: 'test' }, { timeStamp, data }).
+      window.capture = { st, receive, start, stop, save, summaryText };
+    </script>
+  </body>
+</html>

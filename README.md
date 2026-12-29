@@ -12,6 +12,12 @@ screen is laid out like the unit's own front panel.
 | [`soundsculpture_switchblade/`](soundsculpture_switchblade/) | Sound Sculpture Switchblade audio matrix (8 / 8B / GL) | [soundsculpture_switchblade/README.md](soundsculpture_switchblade/README.md) |
 | [`tc_gforce/`](tc_gforce/) | TC Electronic G-Force guitar effects processor | [tc_gforce/README.md](tc_gforce/README.md) |
 
+Tools:
+
+| Folder | Tool | Docs |
+|---|---|---|
+| [`sysex_capture/`](sysex_capture/) | SysEx Capture: records every SysEx message a unit sends and saves them in one `.zip` (receive-only, any unit) | [sysex_capture/README.md](sysex_capture/README.md) |
+
 ## Use them online
 
 The editors are published on GitHub Pages:

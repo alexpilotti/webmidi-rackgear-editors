@@ -9,6 +9,7 @@
 #   /soundsculpture_switchblade/  Sound Sculpture Switchblade editor
 #   /soundsculpture_switchblade/tools/sysex-test.html  its read-only hardware test page
 #   /tc_gforce/      TC Electronic G-Force editor
+#   /sysex_capture/  standalone SysEx capture page (any unit, receive-only)
 # One-time setup: Settings → Pages → Source: "GitHub Actions".
 
 name: Pages
@@ -74,6 +75,9 @@ jobs:
           # The Switchblade's standalone hardware test page, sent to owners of other models.
           mkdir -p site/soundsculpture_switchblade/tools
           cp soundsculpture_switchblade/tools/sysex-test.html site/soundsculpture_switchblade/tools/
+          # The standalone SysEx capture page (no build step).
+          mkdir -p site/sysex_capture
+          cp sysex_capture/index.html site/sysex_capture/
           touch site/.nojekyll
           find site -maxdepth 2 | sort
       - uses: actions/upload-pages-artifact@v3

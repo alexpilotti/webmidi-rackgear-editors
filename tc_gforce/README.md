@@ -126,7 +126,10 @@ in any bank recalls it on the G-Force.
 
 **Getting the bank:** press **RECEIVE BANK**, then on the G-Force go to
 **Utility → User Bank to MIDI** and press **Enter** twice. A full bank can take
-up to a minute. The billboard shows the progress in percent.
+up to a minute. The billboard shows the progress in percent. If the dump
+stops early, record it with the
+[SysEx Capture](https://alexpilotti.github.io/webmidi-rackgear-editors/sysex_capture/)
+page and attach its `.zip` to an issue.
 
 **Sending the bank:** first save a `.syx` backup of what the unit holds. On the
 G-Force go to **Utility → MIDI to User Bank** and press **Enter** twice, so it

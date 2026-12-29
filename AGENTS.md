@@ -28,6 +28,12 @@ rack units. Each app lists all of the unit's patches and lets the user edit them
 | `soundsculpture_switchblade/` | Sound Sculpture Switchblade audio matrix | 5182 |
 | `tc_gforce/` | TC Electronic G-Force guitar effects processor | 5181 |
 
+`sysex_capture/` is not an editor: it is a standalone, receive-only page
+(`index.html`, no build, no `package.json`) that records every SysEx message on
+a MIDI input and saves them in one `.zip`, for users' bug reports and for
+recording units that have no editor yet. The Pages workflow copies it in the
+assemble step; it is not in `matrix.app`. It must never send MIDI.
+
 ## Shared conventions
 
 All apps use the same stack and structure:
