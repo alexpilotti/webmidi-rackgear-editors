@@ -18,6 +18,8 @@ import { rememberSyxName, saveSyx } from './savefile.ts';
 /** Panel modes (owner's manual: Recall, Store, Effects/Edit, Utility). */
 type Mode = 'recall' | 'edit' | 'effects' | 'store' | 'utility' | 'io' | 'tempo' | 'receive' | 'send';
 
+/** Two presses of the same block key closer than this are a double press. */
+const DOUBLE_PRESS_MS = 350;
 const pad3 = (n: number) => String(n).padStart(3, '0');
 const presets = (n: number) => `${n} User preset${n === 1 ? '' : 's'}`;
 const hex2 = (n: number) => n.toString(16).toUpperCase().padStart(2, '0');
@@ -753,8 +755,33 @@ export class App {
     this.render();
   }
 
-  pressBlock(id: BlockId): void {
+  /** The last block key press, to tell a double press from a single one. */
+  private lastBlockPress: { id: BlockId; at: number; was: boolean } | null = null;
+
+  /**
+   * A block key, as on the unit (manual pp.9, 19–20): a single press bypasses the block or brings it
+   * back; a double press opens its Edit page, or inserts it at the cursor on the Routing display.
+   * The single press acts at once, so a double press puts the bypass back as it was.
+   */
+  pressBlock(id: BlockId, now = performance.now()): void {
     if (this.busy) return;
+    const last = this.lastBlockPress;
+    if (last && last.id === id && now - last.at < DOUBLE_PRESS_MS) {
+      this.lastBlockPress = null;
+      if (this.hasEdit) this.edit.setBlockBypassed(id, last.was);
+      return this.openBlock(id);
+    }
+    this.lastBlockPress = { id, at: now, was: this.edit.blockBypassed(id) };
+    if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO BYPASS');
+    const label = BLOCKS.find((b) => b.id === id)!.label;
+    const on = !this.edit.blockBypassed(id);
+    this.edit.setBlockBypassed(id, on);
+    this.render();
+    this.flash(`${label} ${on ? 'BYPASSED' : 'ON'}`);
+  }
+
+  /** A double press of a block key: its Edit page, or insert it on the Routing display. */
+  private openBlock(id: BlockId): void {
     const label = BLOCKS.find((b) => b.id === id)!.label;
     if (this.mode === 'effects' && this.fxTab === 'routing' && id !== 'gate') {
       // On the unit, double-clicking a block key on the Routing display inserts the block at the cursor.
@@ -1464,11 +1491,11 @@ export class App {
     const fx = h('div', { class: 'key-group' }, h('div', { class: 'group-title', text: 'EFFECTS CONTROL' }),
       h('div', { class: 'fx-grid' },
         this.key('bypass', 'BYPASS', () => this.notInEditor('BYPASS'), 'Overall bypass (on the unit)'),
-        ...BLOCKS.slice(0, 3).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: jump to its decoded parameters`)),
+        ...BLOCKS.slice(0, 3).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: press to bypass · double-press to edit (on ROUTING: insert at the cursor)`)),
         this.key('tuner', 'TUNER', () => this.notInEditor('TUNER'), 'Tuner (on the unit)'),
-        ...BLOCKS.slice(3, 6).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: jump to its decoded parameters`)),
+        ...BLOCKS.slice(3, 6).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: press to bypass · double-press to edit (on ROUTING: insert at the cursor)`)),
         this.key('tempo', 'TEMPO', () => this.pressTempo(), 'Tempo page: VALUE dials the BPM, sent to the G-Force (T)'),
-        ...BLOCKS.slice(6, 9).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: jump to its decoded parameters`))));
+        ...BLOCKS.slice(6, 9).map((b) => this.key(b.id, b.label, () => this.pressBlock(b.id), `${b.label}: press to bypass · double-press to edit (on ROUTING: insert at the cursor)`))));
 
     const control = h('div', { class: 'key-group' }, h('div', { class: 'group-title', text: 'CONTROL' }),
       h('div', { class: 'ctl-grid' },
@@ -2012,9 +2039,8 @@ export class App {
     set('utility', this.mode === 'utility' || this.busy ? 'on' : 'off');
     set('io', this.mode === 'io' ? 'on' : 'off');
     set('enter', this.mode === 'store' || (this.mode === 'utility' && !!this.menuItems()[this.utilCursor]?.enter) || (this.mode === 'recall' && (this.view !== USER || this.recallTarget !== this.current)) ? 'flash' : 'off');
-    const p = paramAt(this.cursor, this.edit);
-    const routed = this.mode === 'effects' ? routedBlock(this.edit.cell(this.routeCursor.c, this.routeCursor.r))?.block : undefined;
-    for (const b of BLOCKS) set(b.id, (this.mode === 'edit' && p?.block === b.id) || routed === b.id ? 'on' : 'off');
+    // Block key LEDs: lit while the block is heard (in the routing and not bypassed).
+    for (const b of BLOCKS) set(b.id, this.hasEdit && this.edit.blockActive(b.id) ? 'on' : 'off');
   }
 
   private renderLibrary(): void {

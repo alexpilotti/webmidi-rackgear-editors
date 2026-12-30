@@ -427,6 +427,49 @@ test('setCell refuses a block twice; cellChoices offers only blocks not in the g
   eq(romPreset(1).bypassed(11), false);
 });
 
+test('block keys: bypass writes only bit 1 of the state byte, as the unit does', () => {
+  // routing-2, User 90: the Reverb key pressed on ROM 1 on the unit. The editor makes the same bytes.
+  const q = romPreset(1).clone();
+  eq([q.blockBypassed('reverb'), q.blockActive('reverb')], [false, true]);
+  const diff = (a: Preset, b: Preset) => Array.from({ length: RECORD_SIZE }, (_, o) => o).filter((o) => a.byte(o) !== b.byte(o)).map((o) => o.toString(16)).join(' ');
+  q.setBlockBypassed('reverb', true);
+  eq(diff(romPreset(1), q), '26'); // only the Reverb's state byte …
+  eq(q.byte(0x26), romDump('gforce-routing-2.syx').preset(89).byte(0x26)); // … as on User 90: 1 → 3
+  eq([q.blockBypassed('reverb'), q.blockActive('reverb'), q.bypassed(11)], [true, false, true]);
+  q.setBlockBypassed('reverb', false);
+  same(q.data, romPreset(1).data, 'and back');
+  // A block not in the routing keeps its bit (ROM 1's Delay is 2) and is never heard.
+  eq([romPreset(1).blockBypassed('delay'), romPreset(1).blockActive('delay'), romPreset(1).blockActive('chorus')], [true, false, false]);
+  const d = romPreset(1).clone();
+  d.setBlockBypassed('delay', false);
+  eq([d.byte(0x20), d.blockActive('delay')], [0, false]);
+  // Noise Gate: its state byte 0x16 (a guess), on in 223 Slow Noise Gate, bypassed in ROM 1.
+  eq([romPreset(223).blockActive('gate'), romPreset(1).blockActive('gate')], [true, false]);
+  const g = romPreset(1).clone();
+  g.setBlockBypassed('gate', false);
+  eq(diff(romPreset(1), g), '16');
+  eq(g.byte(0x16), 1);
+});
+
+test('routing-bypass: block keys pressed in the editor, the bank sent and received back unchanged', () => {
+  const sent = romDump('gforce-routing-bypass-1.syx'), back = romDump('gforce-routing-bypass-2.syx');
+  same(back.stream(), sent.stream(), 'the bank came back byte for byte');
+  const diff = (a: Preset, b: Preset) => Array.from({ length: RECORD_SIZE }, (_, o) => o).filter((o) => o > 1 && a.byte(o) !== b.byte(o)).map((o) => o.toString(16)).join(' ');
+  // User 90: REVERB pressed; User 91: GATE pressed. Nothing else differs from ROM 1 but the preset number.
+  eq(diff(romPreset(1), sent.preset(89)), '26');
+  eq(diff(romPreset(1), sent.preset(90)), '16');
+  const r = romPreset(1).clone();
+  r.setBlockBypassed('reverb', true);
+  eq(diff(r, sent.preset(89)), '');
+  const g = romPreset(1).clone();
+  g.setBlockBypassed('gate', false);
+  eq(diff(g, sent.preset(90)), '');
+  // Photos of the unit's key LEDs after the load: 90 lit only COMPRESS; 91 lit GATE, COMPRESS and REVERB.
+  const lit = (p: Preset) => BLOCKS.filter((b) => p.blockActive(b.id)).map((b) => b.label).join(' ');
+  eq(lit(back.preset(89)), 'COMPRESS');
+  eq(lit(back.preset(90)), 'GATE COMPRESS REVERB');
+});
+
 test('sub-algorithms of ROM presets: names seen on the unit, guesses marked', () => {
   eq(sub(1, 'reverb'), 'ADVANCED'); // photo: REVERB - ADVANCED
   eq(sub(7, 'filters'), 'WAH-WAH'); // photo: FILTER - WAH-WAH

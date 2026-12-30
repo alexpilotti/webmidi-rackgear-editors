@@ -23,6 +23,8 @@ worked out from dumps of a real unit (`samples/`), sent with
 | `gforce-edit-parameters-2.syx` | As edit-parameters-1, with ROM 1's Advanced Reverb set to distinct values (REVERB LEVEL 2 … DIFFUSE 9, ROOM TYPE SQUARE, ROOM SIZE BOX, LOW COLOR NOBASS, COLOR WARM), to place the bytes edit-parameters-1 moved together |
 | `gforce-edit-parameters-3.syx` | As edit-parameters-2, with ROM 2's Chorus SPEED at the top (19.2 Hz) and TEMPO changed: only 0x23A (23 → 103) and 0x23B (1 → 11) differ. SPEED 103 = 19.2 Hz ends the LFO table. TEMPO 11 = 1/2. (photo: 0.66 Hz under the bar; 1/2 is byte 2) |
 | `gforce-edit-parameters-4.syx` | User 1–8: ROM 2's Advanced Chorus, each with a different TEMPO, in order 1/2T, 1/4., 1/4T, 1/16., 1/8T, 1/16T, 1/32., 1/32T: bytes 13, 12, 14, 6, 15, 16, 8, 10 at 0x23B. With the photos, all 17 Tempo bytes are known. User 9 (added later): SPEED OFF, stored as FF (-1) at 0x23A |
+| `gforce-routing-bypass-1.syx` | Made in the editor and sent to the unit: User 90 = ROM 1 with the REVERB key pressed (`0x26` 1 → 3), User 91 = ROM 1 with the GATE key pressed (`0x16` 3 → 1) |
+| `gforce-routing-bypass-2.syx` | The same bank received back from the unit: byte-identical to `-1` |
 
 A first capture with an empty User bank sent only the header message, with a
 block count of `02` (its data blocks were not recorded).
@@ -102,7 +104,7 @@ the unit, with its box name: 4 CPR, 5 FIL, 6 PAN, 7 PIT, 8 DLY, 9 DRV, 10 CHO,
 
 | Offset | Size | Meaning | Evidence |
 |---|---|---|---|
-| `0x016` | 2 | `03 00` in 220 of 225 ROM presets; `01 00` in 92, 175, 176 and both Noise Gate presets (223, 224), and in 10 of G-Card bank 1, mostly fuzz presets (1-70 FuzzFadeIn, 1-71 FuzzWahPedal, 1-72 Fuzz Funn, 1-94). *Guess:* bit 1 set = Noise Gate off (225 Empty Routing has 3) | single-block Noise Gate presets |
+| `0x016` | 2 | `03 00` in 220 of 225 ROM presets; `01 00` in 92, 175, 176 and both Noise Gate presets (223, 224), and in 10 of G-Card bank 1, mostly fuzz presets (1-70 FuzzFadeIn, 1-71 FuzzWahPedal, 1-72 Fuzz Funn, 1-94). **The Noise Gate's state byte**, at `0x18 + 2·(3 − 4)` (as a block with grid code 3 would have it): bit 1 set = bypassed (225 Empty Routing has 3). Confirmed: with it cleared in the editor (routing-bypass, User 91) the unit's GATE LED lights; with it set (User 90) it stays dark | single-block Noise Gate presets |
 | `0x018` | 8 × 2 | **block state**, one per block at `0x18 + 2·(code − 4)` (Comp … Reverb), second byte always 0. **Bit 0 = the block is in the routing grid**: true in every preset of every dump. **Bit 1 = bypassed**: pressing the Reverb key of ROM 1 set 1 → 3 and nothing else (routing-2, User 90). Unrouted blocks keep it too (ROM 1's Delay is 2); inserting a block clears it (2 → 1) | routing samples 1 and 2, all dumps |
 | `0x028` | 32 | **routing grid**, 8 columns × 4 rows, column by column: cell = `0x28 + 4·column + row` | see below |
 | `0x048` | 10 | **In section / Noise Gate** (edit-parameters-1): `0x48` MODE (0 Soft, 1 Hard), `0x49` THRESHOLD dB signed, `0x4A` MAX DAMPING dB, `0x4B` REL.RATE dB/s, `0x4D` LEVEL dB signed. `0x4C` (0/1) unknown; `0x4E` = 100, 75 in some presets | edit-parameters-1, 223 vs 224 |
@@ -318,6 +320,18 @@ named "90" by mistake):
    came back byte for byte as sent, except User 92's `0x2C` (C2R1) 0 → 1:
    inserting a pipe writes only its cell (a pipe has no state byte), and
    this store left the leftover bytes alone.
+10. **Bypass edits made in the editor come back unchanged.** The editor's
+    block keys flip bit 1 of the state byte only: in
+    `samples/gforce-routing-bypass-1.syx` User 90 is ROM 1 with REVERB
+    pressed (`0x26` 1 → 3) and User 91 is ROM 1 with GATE pressed (`0x16`
+    3 → 1, the gate's state byte). The unit loaded the bank and sent it back
+    (`-2.syx`) byte for byte, so it keeps both bytes as written.
+11. **The block key LEDs show which blocks are heard.** Photos of User 90 and
+    91 after that load: 90 lit only COMPRESS (REVERB bypassed, GATE
+    bypassed as in ROM 1), 91 lit GATE, COMPRESS and REVERB. Every block out
+    of the routing was dark, whether its state was 2 (PITCH, DELAY) or 0
+    (FILTERS, PAN+TREM, DRIVE, CHORUS): an LED is lit when bit 0 is set (in
+    the routing; for the gate, always) and bit 1 is clear.
 
 ## Open questions
 

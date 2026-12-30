@@ -488,6 +488,14 @@ export const STATE_AT = 0x18;
 export const STATE_ROUTED = 1;
 export const STATE_BYPASS = 2;
 export const stateAt = (code: number): number => STATE_AT + 2 * (code - 4);
+/**
+ * The Noise Gate's state byte, where a block with grid code 3 would have it: `03` in 220 of the
+ * 225 ROM presets, `01` in the two Noise Gate presets (223, 224) and three others. Bit 1 =
+ * bypassed, as for the other blocks: the unit's GATE LED follows it (routing-bypass, User 90/91).
+ */
+export const GATE_STATE_AT = 0x16;
+/** State byte of the block behind a block key (bit 1 = bypassed). */
+export const blockStateAt = (id: BlockId): number => (id === 'gate' ? GATE_STATE_AT : stateAt(BLOCK_CODE[id]));
 
 export interface RoutedBlock {
   /** Code stored in a grid cell. */
@@ -653,6 +661,28 @@ export class Preset {
   /** Whether a block is bypassed (bit 1 of its state byte; its key on the unit). */
   bypassed(code: number): boolean {
     return (this.data[stateAt(code)] & STATE_BYPASS) !== 0;
+  }
+
+  /** Whether the block behind a block key is bypassed. */
+  blockBypassed(id: BlockId): boolean {
+    return (this.data[blockStateAt(id)] & STATE_BYPASS) !== 0;
+  }
+
+  /**
+   * Bypass or un-bypass a block, as its key does on the unit: only bit 1 of its state byte changes
+   * (routing-2, User 90: the Reverb key of ROM 1 set 1 → 3 and nothing else). A block that is not in
+   * the routing keeps the bit too, as unrouted blocks do in the ROM presets.
+   */
+  setBlockBypassed(id: BlockId, on: boolean): void {
+    const at = blockStateAt(id);
+    this.data[at] = on ? this.data[at] | STATE_BYPASS : this.data[at] & ~STATE_BYPASS;
+  }
+
+  /** Whether a block is heard: in the routing (the Noise Gate always is) and not bypassed. The unit's key LEDs show this (routing-bypass photos). */
+  blockActive(id: BlockId): boolean {
+    if (this.blockBypassed(id)) return false;
+    if (id === 'gate') return true;
+    return (this.blockMask() & (1 << (BLOCK_CODE[id] - 4))) !== 0;
   }
 
   /** Blocks in the routing grid: bit k = block with grid code 4 + k (as in ROM_BLOCKS). */
