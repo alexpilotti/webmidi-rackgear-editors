@@ -150,16 +150,26 @@ export function paramPage(lcd: GraphicLcd, o: {
   barLabel: string;
   bar: number | null;
   barNote?: string;
+  /** The unit's Input page style: a big title, no frame and no tab (photos of the In section). */
+  big?: boolean;
+  /** In place of the bar: the Noise Gate's in/out curve, as the unit's Input page draws it. */
+  gate?: GateCurve;
 }): void {
   lcd.clear();
-  lcd.frame(0, 0, 168, 14);
-  lcd.frame(1, 1, 166, 12);
-  lcd.text(4, 4, o.title.slice(0, 27));
-  lcd.fill(172, 0, 68, 14);
-  lcd.text(206, 4, o.tab, { on: false, right: false, scale: 1 });
-  lcd.dotted(0, LCD_W - 1, 17);
+  if (o.big) {
+    lcd.text(2, 2, o.title, { scale: 2 });
+    lcd.dotted(0, LCD_W - 1, 18);
+  } else {
+    lcd.frame(0, 0, 168, 14);
+    lcd.frame(1, 1, 166, 12);
+    lcd.text(4, 4, o.title.slice(0, 27));
+    lcd.fill(172, 0, 68, 14);
+    lcd.text(206, 4, o.tab, { on: false, right: false, scale: 1 });
+    lcd.dotted(0, LCD_W - 1, 17);
+  }
 
-  const visible = 7;
+  // The unit's Input page (big title) shows six rows, a little apart; other Edit pages seven.
+  const visible = o.big ? 6 : 7, rowH = o.big ? 12 : 11, rowTop = o.big ? 23 : 21;
   const top = Math.max(0, Math.min(o.rows.length - visible, o.cursor - 3));
   // Scrollbar
   lcd.frame(0, 20, 5, 79);
@@ -170,7 +180,7 @@ export function paramPage(lcd: GraphicLcd, o: {
   for (let r = 0; r < visible; r++) {
     const row = o.rows[top + r];
     if (!row) break;
-    const y = 21 + r * 11;
+    const y = rowTop + r * rowH;
     if (row.header) {
       lcd.inverse(14, y - 1, 140, row.label.slice(0, 22));
       continue;
@@ -183,6 +193,7 @@ export function paramPage(lcd: GraphicLcd, o: {
     if (value) lcd.text(154, y, value, { right: true });
   }
 
+  if (o.gate) return gateCurve(lcd, o.gate);
   // Bar graph for the selected value.
   const words = o.barLabel.split(' ');
   const lines: string[] = [];
@@ -201,6 +212,44 @@ export function paramPage(lcd: GraphicLcd, o: {
     lcd.fill(bx + 2, by + bh - 2 - hgt, bw - 4, hgt);
   }
   if (o.barNote) lcd.text(LCD_W - 2, 91, o.barNote.slice(0, 12), { right: true });
+}
+
+export interface GateCurve {
+  /** Threshold in dB (−60 … 0). */
+  threshold: number;
+  /** Max Damping in dB. */
+  damping: number;
+  hard: boolean;
+}
+
+/**
+ * The Noise Gate's in/out curve, as on the unit's Input page. Read off nine photos of the unit
+ * (SOFT and HARD; THRESHOLD 0, -30, -60 dB; MAX DAMPING 0, 31, 90 dB): dotted In and OUT axes
+ * from -80 to 0 dB, a 1:1 line down to the threshold, below it a steep drop (about 3 dB of
+ * damping per dB SOFT, 7 HARD) until Max Damping is reached, then a 1:1 line again.
+ */
+function gateCurve(lcd: GraphicLcd, g: GateCurve): void {
+  // Nearly square, as on the unit: 0 dB out is the title's dotted rule.
+  const x0 = 161, x1 = 237, y0 = 18, y1 = 88, range = 80;
+  const Y = (db: number) => y1 - Math.round(((Math.max(-range, db) + range) / range) * (y1 - y0));
+  for (let y = y0 + 9; y <= y1; y += 2) lcd.fill(x0, y, 1, 1);
+  for (let x = x0; x <= x1; x += 2) lcd.fill(x, y1, 1, 1);
+  lcd.fill(x0, y0 + 3, 3, 3);
+  lcd.text(x0 + 5, y0 + 2, 'OUT');
+  lcd.fill(x1 - 2, y1 - 3, 3, 3);
+  lcd.text(x1 - 4, y1 - 11, 'In', { right: true });
+  const k = g.hard ? 7 : 3;
+  const out = (inDb: number) => inDb - Math.min(g.damping, Math.max(0, k * (g.threshold - inDb)));
+  let prev: number | null = null;
+  for (let x = x0 + 1; x <= x1; x++) {
+    const inDb = ((x - x0) / (x1 - x0)) * range - range;
+    const y = Y(out(inDb));
+    if (y < y1) {
+      const a = prev === null || prev >= y1 ? y : Math.min(prev, y), b = prev === null || prev >= y1 ? y : Math.max(prev, y);
+      lcd.fill(x, a, 1, Math.min(b, y1 - 1) - a + 1);
+    }
+    prev = y;
+  }
 }
 
 /** Big title, a few lines of text, and an optional progress bar. */
@@ -260,12 +309,13 @@ function tabbedTitle(lcd: GraphicLcd, text: string, tabs: string[], tab: number)
 /**
  * A routing grid cell: a block's short name, the pipeline icon, or empty.
  * `pending`: dialled with VALUE on the Routing tab, not set until ENTER (drawn with a dotted frame). */
-export type GridCell = ({ kind: 'block'; text: string } | { kind: 'pipe' } | { kind: 'empty' }) & { pending?: boolean };
+export type GridCell = ({ kind: 'block'; text: string; bypassed?: boolean } | { kind: 'pipe' } | { kind: 'empty' }) & { pending?: boolean };
 
 /**
  * The Effects display, as on the unit: "Eff." with the MIX / EDIT / ROUTING /
  * LAYOUT tabs, an In bar on the left and an OUT bar on the right, and the
- * 8 × 4 routing grid between them. Blocks are double-framed boxes; wires run
+ * 8 × 4 routing grid between them. Blocks are double-framed boxes (bypassed ones open at the
+ * bottom, as on the unit); wires run
  * from In to the first column, through a vertical bus into each parallel
  * block, and from the last column's blocks to OUT. Pipeline cells are wires;
  * empty cells are blank (on the ROUTING tab, four corner brackets), and an empty
@@ -276,6 +326,10 @@ export function routingPage(lcd: GraphicLcd, o: {
   /** cells[column][row] */
   cells: GridCell[][];
   cursor: { c: number; r: number } | null;
+  /** The Noise Gate is on (not bypassed): the In bar shows its G wedge, as on the unit. */
+  gate?: boolean;
+  /** The cursor on the In or OUT bar (EDIT tab), drawn inverted. */
+  side?: 'in' | 'out' | null;
 }): void {
   lcd.clear();
   tabbedTitle(lcd, 'Eff.', o.tabs, o.tab);
@@ -283,8 +337,26 @@ export function routingPage(lcd: GraphicLcd, o: {
   const barTop = 21, barH = LCD_H - barTop - 1;
   lcd.frame(0, barTop, 10, barH);
   lcd.frame(LCD_W - 10, barTop, 10, barH);
-  ['I', 'n'].forEach((ch, i) => lcd.text(3, barTop + 3 + i * 8, ch));
-  ['O', 'U', 'T'].forEach((ch, i) => lcd.text(LCD_W - 7, barTop + 3 + i * 8, ch));
+  // The selected bar is filled, its letters cut out (photo of the unit with In selected; OUT assumed alike).
+  if (o.side === 'in') lcd.fill(1, barTop + 1, 8, barH - 2);
+  if (o.side === 'out') lcd.fill(LCD_W - 9, barTop + 1, 8, barH - 2);
+  ['I', 'n'].forEach((ch, i) => lcd.text(3, barTop + 3 + i * 8, ch, { on: o.side !== 'in' }));
+  ['O', 'U', 'T'].forEach((ch, i) => lcd.text(LCD_W - 7, barTop + 3 + i * 8, ch, { on: o.side !== 'out' }));
+  // The G wedge at the foot of the In bar while the Noise Gate is on (photos of the unit): a
+  // solid block under a slope, with a G cut out of it. (The OUT bar's speaker wedge shows the
+  // global Speaker Filters, which are not in the dump, so it is not drawn.)
+  if (o.gate) {
+    // With the In bar selected the whole bar is filled and only the G is cut out (photo).
+    const w = 8, solid = 11, slope = 6, yb = barTop + barH - 2, top = yb - solid + 1;
+    if (o.side !== 'in') {
+      lcd.fill(1, top, w, solid);
+      for (let i = 0; i < w; i++) {
+        const h = Math.round((slope * (w - i)) / w);
+        lcd.fill(1 + i, top - h, 1, h);
+      }
+    }
+    lcd.text(3, top + 2, 'G', { on: false });
+  }
 
   const pitch = 27, x0 = 12, bw = 20, bh = 13, rowH = 19, y0 = 22;
   const bx = (c: number) => x0 + c * pitch + 5; // block left edge
@@ -321,7 +393,17 @@ export function routingPage(lcd: GraphicLcd, o: {
   o.cells.forEach((col, c) => col.forEach((cell, r) => {
     const x = bx(c), y = y0 + r * rowH;
     const sel = o.cursor?.c === c && o.cursor?.r === r;
-    if (cell.kind === 'block') {
+    if (cell.kind === 'block' && cell.bypassed) {
+      // A bypassed block, as on the unit (photo of a bypassed REV; the manual: "with no bottom
+      // line"): the wire rises into a line over the name and drops back down, with no bottom
+      // line, no shadow and nothing below the wire.
+      lcd.fill(x, y, bw + 1, bh + 1, false);
+      lcd.fill(x, y, bw + 1, 1);
+      lcd.fill(x, y, 1, ym(r) - y + 1);
+      lcd.fill(x + bw, y, 1, ym(r) - y + 1);
+      if (sel) lcd.fill(x + 1, y + 1, bw - 1, bh - 2);
+      lcd.text(x + Math.round((bw - GraphicLcd.measure(cell.text)) / 2), y + 3, cell.text, { on: !sel });
+    } else if (cell.kind === 'block') {
       lcd.fill(x, y, bw + 1, bh + 1, false);
       lcd.frame(x, y, bw, bh);
       lcd.fill(x + bw, y + 1, 1, bh); // shadow edge, as on the unit

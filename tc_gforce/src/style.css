@@ -152,6 +152,8 @@ button { font: inherit; color: inherit; }
 .ind { display: flex; align-items: center; gap: 3px; }
 .ind-led { width: 8px; height: 6px; border-radius: 1px; background: var(--led-off); }
 .ind-led.on { background: var(--led-red); box-shadow: 0 0 5px var(--led-red); }
+.ind-led.green { background: #13300d; }
+.ind-led.green.on { background: var(--led-green); box-shadow: 0 0 5px var(--led-green); }
 .gr-labels { display: flex; justify-content: space-between; font-size: 6.5px; letter-spacing: 0.04em; color: #9a9a94; }
 .gr-row { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; }
 .gr-row i { height: 5px; background: #2a1708; border-radius: 1px; }

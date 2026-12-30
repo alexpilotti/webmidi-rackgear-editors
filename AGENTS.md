@@ -210,7 +210,9 @@ User docs are in `marshall_jmp1/README.md`.
 
 ## TC Electronic G-Force (`tc_gforce/`)
 
-User docs are in `tc_gforce/README.md`.
+User docs are in `tc_gforce/README.md`. Open work is its TODO section;
+open format questions are under "Open questions" in `docs/SYSEX_FORMAT.md`.
+Add new items there, and remove them when done.
 
 | Path (in `tc_gforce/`) | Role |
 |---|---|

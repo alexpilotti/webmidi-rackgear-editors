@@ -127,10 +127,10 @@ the routing grid (4 × 8). The Tempo parameters take Ignored or a note value
 | Parameter | Range / values | LCD name | Offset | Evidence |
 |---|---|---|---|---|
 | Mode | Hard · Soft | MODE | `0x48` (0 Soft, 1 Hard) | edit-parameters-1: HARD = 1 |
-| Threshold | dB, signed (ROM −60 … −14) | THRESHOLD | `0x49` | edit-parameters-1: −29 dB |
-| Max. Damping | dB (0 = off; ROM 0 … 50) | MAX DAMPING | `0x4A` | edit-parameters-1: 32 dB |
+| Threshold | −60 … 0 dB, signed (ROM −60 … −14) | THRESHOLD | `0x49` | edit-parameters-1: −29 dB. Both ends seen on the unit (photos) |
+| Max. Damping | 0 … 90 dB (0 = off; ROM 0 … 50) | MAX DAMPING | `0x4A` | edit-parameters-1: 32 dB. Both ends seen on the unit (photos) |
 | Release rate | dB/s (ROM 3 … 100) | REL.RATE | `0x4B` | edit-parameters-1: 101 dB/s; 223 Slow 15 vs 224 Fast 100 Noise Gate |
-| Level | dB, signed (ROM −9 … 0) | LEVEL | `0x4D` | edit-parameters-1: −5 dB. `0x4C` (0/1) didn't change and is still unknown |
+| Level | −100 … 0 dB, signed (ROM −9 … 0) | LEVEL | `0x4D` | edit-parameters-1: −5 dB. Range from photos of the unit (−100 dB and 0 dB). `0x4C` (0/1) didn't change and is still unknown |
 
 ## Compressor (COMPRESS key)
 

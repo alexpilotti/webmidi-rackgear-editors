@@ -6,7 +6,7 @@ import { loadFactory, type Factory } from './factory.ts';
 import { GfMidi } from './midi.ts';
 import { ClockMeter } from './clock.ts';
 import {
-  recallBankProgram, CARD_BANKS, MAX_BANK, cardIndex, romIndex, userIndex, Bank, BLOCKS, cleanName, NAME_CHAR, NAME_LEN, paramAt, paramsFor, PARAMS_AT, Preset, RECORD_SIZE, SLOTS,
+  recallBankProgram, CARD_BANKS, MAX_BANK, cardIndex, romIndex, userIndex, Bank, BLOCKS, cleanName, NAME_CHAR, NAME_LEN, paramAt, paramsFor, PARAMS, PARAMS_AT, Preset, RECORD_SIZE, SLOTS,
   PIPE, ROUTED, ROUTING_AT, ROUTING_COLS, ROUTING_ROWS, routedBlock, type BlockId, type ParamDef,
 } from './model.ts';
 import { Billboard, GraphicLcd, h, Knob, NumberField, PanelKey } from './ui/components.ts';
@@ -148,6 +148,8 @@ export class App {
   routeCursor = { c: 0, r: 0 };
   /** Effects display tab: EDIT (the cursor picks blocks) or ROUTING (any cell). */
   fxTab: 'edit' | 'routing' = 'edit';
+  /** On the EDIT tab the cursor can also sit on the In or OUT bar, as on the unit. */
+  fxSide: 'in' | 'out' | null = null;
   /** ROUTING tab: the grid code dialled with VALUE at the cursor, set by ENTER (null = none). */
   routeChoice: number | null = null;
   /** Recall page field under the cursor: 0 SELECT, 1 BANK, 2 PRESET. */
@@ -379,10 +381,13 @@ export class App {
       if (this.fxTab === 'routing') {
         i = (i + (fast ? delta * ROUTING_ROWS : delta) + n * 10) % n;
       } else {
-        const blocks = this.blockCells();
-        if (!blocks.length) return this.render();
-        const k = blocks.indexOf(i);
-        i = k < 0 ? blocks.find((b) => b >= i) ?? blocks[0] : blocks[(k + delta + blocks.length * 10) % blocks.length];
+        // EDIT stops on In, on every block, then on OUT, as on the unit (manual p.19).
+        const stops = [-1, ...this.blockCells(), n];
+        const here = this.fxSide === 'in' ? -1 : this.fxSide === 'out' ? n : i;
+        const k = Math.max(0, stops.indexOf(here));
+        const j = Math.max(0, Math.min(stops.length - 1, k + delta));
+        this.fxSide = stops[j] === -1 ? 'in' : stops[j] === n ? 'out' : null;
+        if (!this.fxSide) i = stops[j];
       }
       this.routeCursor = at(i);
       this.routeChoice = null;
@@ -459,9 +464,11 @@ export class App {
 
   /** On the EDIT tab the cursor sits on a block: move it to the next one if it doesn't. */
   private snapToBlock(): void {
+    if (this.fxSide) return;
     const blocks = this.blockCells();
     const i = this.routeCursor.c * ROUTING_ROWS + this.routeCursor.r;
-    if (!blocks.length || blocks.includes(i)) return;
+    if (!blocks.length) { this.fxSide = 'in'; return; }
+    if (blocks.includes(i)) return;
     const j = blocks.find((b) => b >= i) ?? blocks[0];
     this.routeCursor = { c: Math.floor(j / ROUTING_ROWS), r: j % ROUTING_ROWS };
   }
@@ -490,6 +497,7 @@ export class App {
     if (this.mode === 'effects') {
       // EDIT ↔ ROUTING. MIX and LAYOUT are on the unit only.
       this.fxTab = this.fxTab === 'edit' ? 'routing' : 'edit';
+      this.fxSide = null;
       this.routeChoice = null;
       if (this.fxTab === 'edit') this.snapToBlock();
       return this.render();
@@ -710,6 +718,7 @@ export class App {
     // EXIT leaves the Edit parameter display back to the Effects display, as on the unit.
     if (this.mode === 'edit') {
       this.mode = 'effects';
+      if (this.fxTab === 'edit' && paramAt(this.cursor, this.edit)?.block === 'gate') this.fxSide = 'in';
       return this.render();
     }
     this.mode = 'recall';
@@ -725,6 +734,9 @@ export class App {
         return this.storeField === 1 ? this.typeLetter() : this.storeTo(this.storeTarget, this.storeName);
       case 'effects': {
         if (this.fxTab === 'routing' && this.routeChoice !== null) return this.setRouteCell(this.routeChoice);
+        // In: the Noise Gate's page (the unit's Input page). OUT: the Output section, global and not in the dump.
+        if (this.fxTab === 'edit' && this.fxSide === 'in') return this.jumpTo(paramsFor(this.edit, 'gate')[0].offset);
+        if (this.fxTab === 'edit' && this.fxSide === 'out') return this.flash('OUTPUT (GLOBAL): SET ON THE G-FORCE');
         // ENTER on a block opens its Edit page: its decoded parameters, else its raw data.
         const b = routedBlock(this.edit.cell(this.routeCursor.c, this.routeCursor.r));
         if (!b) return this.flash('NO BLOCK HERE');
@@ -761,7 +773,8 @@ export class App {
   /**
    * A block key, as on the unit (manual pp.9, 19–20): a single press bypasses the block or brings it
    * back; a double press opens its Edit page, or inserts it at the cursor on the Routing display.
-   * The single press acts at once, so a double press puts the bypass back as it was.
+   * The single press acts at once, so a double press puts the bypass back as it was. A block that
+   * is not in the routing is left alone: the press only says so.
    */
   pressBlock(id: BlockId, now = performance.now()): void {
     if (this.busy) return;
@@ -774,10 +787,11 @@ export class App {
     this.lastBlockPress = { id, at: now, was: this.edit.blockBypassed(id) };
     if (!this.hasEdit) return this.flash('EMPTY PRESET - NOTHING TO BYPASS');
     const label = BLOCKS.find((b) => b.id === id)!.label;
-    const on = !this.edit.blockBypassed(id);
-    this.edit.setBlockBypassed(id, on);
+    // A block that is not in the preset has nothing to bypass: its byte is left alone.
+    if (!this.edit.blockRouted(id)) return this.flash(`${label} IS NOT IN THIS PRESET`);
+    // No message, as on the unit: the key's LED and the Effects display show the change.
+    this.edit.setBlockBypassed(id, !this.edit.blockBypassed(id));
     this.render();
-    this.flash(`${label} ${on ? 'BYPASSED' : 'ON'}`);
   }
 
   /** A double press of a block key: its Edit page, or insert it on the Routing display. */
@@ -1475,7 +1489,8 @@ export class App {
     const scale = h('div', { class: 'meter-scale' }, ...['0', '-3', '-6', '-12', '-18', '-24', '-40', '-60'].map((t) => h('span', { text: t })));
     const meters = h('div', { class: 'meters', title: 'Input meters (on the unit)' }, meterCol('L'), meterCol('R'), scale);
     const ind = (id: keyof App['indicators'], label: string) => {
-      const led = h('span', { class: 'ind-led' });
+      // EDITED is green on the unit (photos); the others are red.
+      const led = h('span', { class: id === 'edited' ? 'ind-led green' : 'ind-led' });
       this.indicators[id] = led;
       return h('span', { class: 'ind' }, led, h('span', { text: label }));
     };
@@ -1543,6 +1558,8 @@ export class App {
   /** The Effects cursor cell in words: position, block and sub-algorithm. */
   private cellText(): string {
     if (!this.hasEdit) return 'Empty preset';
+    if (this.mode === 'effects' && this.fxTab === 'edit' && this.fxSide === 'in') return `In · Noise Gate${this.edit.blockBypassed('gate') ? ' · bypassed' : ''}`;
+    if (this.mode === 'effects' && this.fxTab === 'edit' && this.fxSide === 'out') return 'OUT · Output (global, set on the G-Force)';
     const { c, r } = this.routeCursor;
     const v = this.edit.cell(c, r);
     const b = routedBlock(v);
@@ -1948,15 +1965,20 @@ export class App {
           }
           cursor = 1 + this.cursor - PARAMS_AT;
         }
+        // The Noise Gate is the unit's Input page: big "Input" title, the gate curve beside GATE, a LEVEL bar.
+        const input = p?.block === 'gate';
+        const q = (id: string) => e.get(PARAMS.find((x) => x.id === id)!);
         paramPage(lcd, {
-          title: p ? this.blockTitle(p.block) : 'PRESET DATA - RAW',
+          big: input,
+          gate: input && p.id !== 'gateLevel' ? { threshold: q('gateThreshold'), damping: q('gateDamping'), hard: q('gateMode') === 1 } : undefined,
+          title: input ? 'Input' : p ? this.blockTitle(p.block) : 'PRESET DATA - RAW',
           tab: 'PARAM',
           rows,
           cursor,
           barLabel: p ? p.label.toUpperCase() : `BYTE ${this.cursor}`,
           bar: p ? (e.get(p) - p.min) / (p.max - p.min) : v / 255,
           // Under the bar: the value as the unit shows it there (WARM, 2.5 S), or what it was before editing.
-          barNote: (p ? e.get(p) !== storedPreset.get(p) : v !== stored) ? `WAS ${lcdCase(fmt(p, storedPreset, this.cursor))}`
+          barNote: input ? undefined : (p ? e.get(p) !== storedPreset.get(p) : v !== stored) ? `WAS ${lcdCase(fmt(p, storedPreset, this.cursor))}`
             : p ? lcdCase(fmt(p, e, this.cursor)) : `${v}`,
         });
         label = `Edit ${p ? p.label : `byte ${this.cursor}`}: ${fmt(p, e, this.cursor)}`;
@@ -1971,14 +1993,15 @@ export class App {
             const v = e.cell(c, r);
             const pending = this.fxTab === 'routing' && this.routeChoice !== null && this.routeCursor.c === c && this.routeCursor.r === r;
             const shown = pending ? this.routeChoice! : v;
-            const cell: GridCell = shown === 0 ? { kind: 'empty' } : shown === PIPE ? { kind: 'pipe' } : { kind: 'block', text: routedBlock(shown)?.short ?? hex2(shown) };
+            const cell: GridCell = shown === 0 ? { kind: 'empty' } : shown === PIPE ? { kind: 'pipe' } : { kind: 'block', text: routedBlock(shown)?.short ?? hex2(shown), bypassed: !pending && !!routedBlock(shown) && e.bypassed(shown) };
             col.push(pending ? { ...cell, pending } : cell);
           }
           cells.push(col);
         }
         const { c, r } = this.routeCursor;
-        const onBlock = this.fxTab === 'routing' || routedBlock(e.cell(c, r));
-        routingPage(lcd, { tabs: ['MIX', 'EDIT', 'ROUTING', 'LAYOUT'], tab: this.fxTab === 'edit' ? 1 : 2, cells, cursor: onBlock ? { c, r } : null });
+        const side = this.fxTab === 'edit' ? this.fxSide : null;
+        const onBlock = !side && (this.fxTab === 'routing' || routedBlock(e.cell(c, r)));
+        routingPage(lcd, { tabs: ['MIX', 'EDIT', 'ROUTING', 'LAYOUT'], tab: this.fxTab === 'edit' ? 1 : 2, cells, cursor: onBlock ? { c, r } : null, side, gate: e.blockActive('gate') });
         label = `Effects ${this.fxTab === 'edit' ? 'Edit' : 'Routing'} of ${this.editLabel()} ${e.name}: ${this.cellText()}`;
         break;
       }

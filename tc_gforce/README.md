@@ -147,8 +147,8 @@ choose a longer gap and send again.
 |---|---|
 | RECALL | as on the unit (manual p.17): PARAMETER moves the cursor between SELECT, BANK and PRESET (its label is inverted); VALUE changes that field (BANK switches ROM / USER / CARD 1–6, PRESET previews); ENTER recalls on the G-Force (a User preset is also loaded into the edit buffer). The SELECT grid shows ALL and the blocks the preset uses, at the unit's fixed places (CPR FIL / PAN PIT DLY / DRV CHO REV): from the data for User presets, from the ROM dumps for ROM presets (all 225), blank for card presets. SELECT stays on ALL: partial recall is on the unit only. The red billboard keeps the number of the preset recalled until ENTER recalls another, as on the unit. Option: tick **RECALL WITHOUT ENTER** in SETTINGS… and VALUE (wheel or ↑/↓) recalls each preset at once |
 | STORE | the Store page, drawn like the unit's: the STORE / DELETE tabs, ▶USER nn (◂EMPTY▸ for an empty slot), the name and the letterbox. As on the unit, PARAMETER moves ▶ between the preset number and the name. On the number, VALUE chooses the target slot and ENTER stores the edit buffer there (asking before it replaces a stored preset). On the name, VALUE moves through the letterbox and ENTER writes the letter at the underlined character (CAP switches lower case, INS inserts a space, DEL deletes, ◄ ► move along the name); DONE stores with the new name. The computer keyboard works too: type to replace the name (or press ← → or Tab to move to the name and edit it; typed characters are inserted), ← → move along the name, Backspace (the Mac delete key) and Delete work like DEL (delete the character at the cursor), Home / End jump, Enter stores. Copy, cut and paste (⌘C / ⌘X / ⌘V, or Ctrl) work on the name: copy takes the whole name, cut empties it, paste replaces the name from the number field or inserts at the cursor on the name, keeping only the characters a name can hold. Names hold only what the letterbox offers (A–Z, a–z, 0–9, space, `-`, `+`); other characters are refused with NAMES: A-Z 0-9 SPACE - + ONLY |
-| EFFECTS | the Effects display, drawn like the unit's: "Eff." with the MIX / EDIT / ROUTING / LAYOUT tabs, the In and OUT bars and the edited User preset's block diagram (CPR, FIL, PAN, PIT, DLY, DRV, CHO, REV boxes, as named on the unit, wired through the 8 × 4 routing grid). ◄ ► switch EDIT and ROUTING (MIX and LAYOUT are on the unit only). On EDIT, PARAMETER moves the cursor from block to block; on ROUTING, over every cell. ENTER on a block opens its Edit page, laid out like the unit's: the title (e.g. REVERB - ADVANCED), the decoded parameters under the unit's section headings (for the Advanced Reverb: MASTER SECTION, ROOM SETTINGS, DECAY SETTINGS, GLOBAL), and a bar with the value under it. PARAMETER moves through the parameters, VALUE changes them, and EXIT goes back to the diagram. A block with nothing decoded yet opens on its raw bytes (PRESET DATA - RAW). On ROUTING, as on the unit, every empty cell is marked with four corner brackets, VALUE dials the cell under the cursor (empty, pipeline, or a block not already in the grid; drawn with a dotted frame until set) and ENTER sets it; a double press of a block key inserts that block at the cursor. A block's settings are kept when it is inserted, as on the unit. An empty column between blocks breaks the chain and mutes the preset on the unit; it is drawn as the unit draws it, with no wire across it. STORE and send the bank as for any edit |
-| GATE … REVERB | as on the unit (manual pp.9, 19–20): a **single press bypasses** the block or brings it back (only its state byte's bypass bit changes, as when the key is pressed on the unit; STORE and send the bank for the unit to hear it). The key's green LED is lit while the block is heard: in the routing and not bypassed. A **double press** (within 350 ms) leaves the bypass as it was and steps through that block's decoded parameters (on ROUTING it inserts the block at the cursor): its own first, then GLOBAL (MIX LEVEL, IN LEVEL, OUT LEVEL where the block has them, MUTE MODE). GATE: MODE, THRESHOLD, MAX DAMPING, REL.RATE, LEVEL. COMPRESS: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN and OUT LEVEL. Some depend on the sub-algorithm and appear only there: DELAY One-tap TIME, TEMPO, FEEDBACK, PAN, LOCUT, HICUT; PITCH Fixed 1 Voice PITCH; PAN+TREM Simple Tremolo and Simple Panner SPEED, TEMPO (and the Tremolo's DEPTH); DELAY Dual LINE 1/2 TIME and TEMPO; PITCH Dual Detune VOICE1/2 DELAY; CHORUS Classic and Advanced SPEED, TEMPO, DEPTH, and Advanced's DELAY, GOLDEN RATIO, PHASE REVERSE, CURVE, PHASE; COMPRESS KNEE MODE and RELEASE only in Advanced; REVERB Advanced: all fifteen of its page (ROOM TYPE … DIFFUSE, with DECAY TIME). |
+| EFFECTS | the Effects display, drawn like the unit's: "Eff." with the MIX / EDIT / ROUTING / LAYOUT tabs, the In and OUT bars and the edited User preset's block diagram (CPR, FIL, PAN, PIT, DLY, DRV, CHO, REV boxes, as named on the unit, wired through the 8 × 4 routing grid). A bypassed block is drawn as the unit draws it: open at the bottom, the wire rising into a line over its name and dropping back down. While the Noise Gate is on, the In bar shows the unit's G wedge at its foot. The unit's speaker wedge at the foot of the OUT bar shows the global Speaker Filters, which are not in the dump, so the editor does not draw it. ◄ ► switch EDIT and ROUTING (MIX and LAYOUT are on the unit only). On EDIT, PARAMETER moves the cursor from In, block to block, to OUT, as on the unit; on ROUTING, over every cell. ENTER on In opens the unit's Input page: the Noise Gate (GATE: MODE, THRESHOLD, MAX DAMPING, REL.RATE, with the gate's in/out curve beside them) and GENERAL: LEVEL, with a level bar. ENTER on OUT says the Output section is set on the unit only. ENTER on a block opens its Edit page, laid out like the unit's: the title (e.g. REVERB - ADVANCED), the decoded parameters under the unit's section headings (for the Advanced Reverb: MASTER SECTION, ROOM SETTINGS, DECAY SETTINGS, GLOBAL), and a bar with the value under it. PARAMETER moves through the parameters, VALUE changes them, and EXIT goes back to the diagram. A block with nothing decoded yet opens on its raw bytes (PRESET DATA - RAW). On ROUTING, as on the unit, every empty cell is marked with four corner brackets, VALUE dials the cell under the cursor (empty, pipeline, or a block not already in the grid; drawn with a dotted frame until set) and ENTER sets it; a double press of a block key inserts that block at the cursor. A block's settings are kept when it is inserted, as on the unit. An empty column between blocks breaks the chain and mutes the preset on the unit; it is drawn as the unit draws it, with no wire across it. STORE and send the bank as for any edit |
+| GATE … REVERB | as on the unit (manual pp.9, 19–20): a **single press bypasses** the block or brings it back (only its state byte's bypass bit changes, as when the key is pressed on the unit; STORE and send the bank for the unit to hear it). As on the unit, no message is shown: the LED and the Effects display show the change. A block that is not in the preset's routing is left alone, and the LCD says it is not in the preset. The key's green LED is lit while the block is heard: in the routing and not bypassed. A **double press** (within 350 ms) leaves the bypass as it was and steps through that block's decoded parameters (on ROUTING it inserts the block at the cursor): its own first, then GLOBAL (MIX LEVEL, IN LEVEL, OUT LEVEL where the block has them, MUTE MODE). GATE: MODE, THRESHOLD, MAX DAMPING, REL.RATE, LEVEL. COMPRESS: THRESHOLD, RATIO, KNEE MODE, RELEASE, IN and OUT LEVEL. Some depend on the sub-algorithm and appear only there: DELAY One-tap TIME, TEMPO, FEEDBACK, PAN, LOCUT, HICUT; PITCH Fixed 1 Voice PITCH; PAN+TREM Simple Tremolo and Simple Panner SPEED, TEMPO (and the Tremolo's DEPTH); DELAY Dual LINE 1/2 TIME and TEMPO; PITCH Dual Detune VOICE1/2 DELAY; CHORUS Classic and Advanced SPEED, TEMPO, DEPTH, and Advanced's DELAY, GOLDEN RATIO, PHASE REVERSE, CURVE, PHASE; COMPRESS KNEE MODE and RELEASE only in Advanced; REVERB Advanced: all fifteen of its page (ROOM TYPE … DIFFUSE, with DECAY TIME). |
 | I/O SETUP | MIDI, CONTROL and AUDIO pages (◄ ►), as on the unit. The MIDI page shows and edits the editor's settings (Basic channel, Program change, Bank selection, Bank size, SysEx ID), which must match the unit's; Mapping mode must be External on the unit. CONTROL and AUDIO are listed but set on the unit only |
 | UTILITY | CONFIG and BILLBOARD pages (◄ ►), as on the unit. In CONFIG, USER BANK TO MIDI (the editor receives) and MIDI TO USER BANK (the editor sends) run with ENTER; the other items are on the unit only. Tuner MIDI Out must be Off on the unit for dumps (manual p.29) |
 | ◄ ► | switch the pages of Effects (EDIT, ROUTING), I/O Setup and Utility; elsewhere they step like PARAMETER |
@@ -260,7 +260,7 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    by 1 ms overshot to 204, so its tap timer is coarse; no correction is
    applied.
 6. **Panel look**: the colours and the Recall and parameter screens follow
-   photos of a real unit (yellow-green LCD, red billboard LEDs and key LEDs,
+   photos of a real unit (yellow-green LCD, red billboard LEDs, red and green key LEDs, a green EDITED LED,
    green meters). The LCD resolution (240 × 100 dots here), the fonts and the
    Utility and Routing screens are approximations; the Store page follows a
    photo of the unit's. The SELECT grid's
@@ -352,9 +352,52 @@ simulated unit. The G-Force has received banks from the editor (see "Confirmed o
    the first empty User slot. One photo shows the unit doing that (ROM 17 →
    USER 1 ◂EMPTY▸, with User 1 empty); whether it picks the first empty slot
    or something else, such as the last slot stored, is a guess.
+15. **The Input page's gate curve**: drawn to match nine photos of the unit
+   (SOFT and HARD; THRESHOLD 0, -30 and -60 dB; MAX DAMPING 0, 31 and 90 dB):
+   axes from -80 to 0 dB, 1:1 above the threshold, then about 3 dB (SOFT) or
+   7 dB (HARD) of damping per dB below it, up to Max Damping. The slopes were
+   measured on photos taken at an angle, so they are approximate. A selected
+   OUT bar is drawn like the selected In bar, a guess.
 
 Bytes the editor doesn't understand are kept exactly as received. A received
 bank that is sent back unedited is byte-identical.
+
+## TODO
+
+Open features and checks for the editor. Questions about the dump format
+(undecoded bytes, the SysEx ID) are under "Open questions" in
+`docs/SYSEX_FORMAT.md`.
+
+- **I/O SETUP → Control page** (manual p.23), drawn like the unit's, for
+  sending live MIDI to the unit. Each function's source is set on the unit
+  (Pedal, MIDI basic, MIDI Omni or MIDI 1–16, then Pitch bend, Aftertouch,
+  Note-on-key, Controller 0–127 or Prg. Change). These settings are global
+  and not in the dump, so the editor keeps its own copy, which must match
+  the unit's. Functions:
+  - **Main Vol.**: the master Out Level, the only Out section setting with
+    MIDI control. The mapping of controller values to dB is not documented.
+  - **Effect Bypass**: the nine block bypasses, so a block key bypasses on
+    the unit at once, not only in the stored preset.
+  - **Bypass** (overall) and **Tuner**, for the BYPASS and TUNER keys.
+  - **Tempo**: already used by the TEMPO page; it would move here.
+  - **Ext. 1–8**: the modifier inputs, for live control of linked
+    parameters.
+  - **Board factory defaults** (ADA MXC, Roland FC-200 and others): their
+    assignments, if the manual or the unit gives them.
+- **Out section**: Speaker Filters, Locut, Hicut and the Out Level have no
+  known SysEx and are not in the dump, so OUT can be selected but not edited.
+  Its page could open if a message for them is ever found.
+- **MIX tab**: Mix and In Level of every block on one page (both decoded);
+  the meters can't be shown, and the layout needs a photo.
+- **LAYOUT tab**: move, insert and delete whole columns and rows. Check on
+  the unit what happens with a full grid, and whether deleting a column
+  with blocks in it un-routes them.
+- **Store DELETE tab**: the Store page's Delete, as CLEAR does now.
+- **MOD page**: show the modifier links (decoded at `0x76`) as the unit
+  does; editing needs more target parameter IDs.
+- **Assumption 14**: the manual's Quick Store (p.24) states that an edited
+  factory preset goes to the first empty User slot; move it out of the
+  assumptions.
 
 ## Decoding more parameters
 

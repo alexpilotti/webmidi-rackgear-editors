@@ -80,11 +80,11 @@ const onOff = (v: number) => (v ? 'On' : 'Off');
  */
 const BLOCK_PARAMS: ParamDef[] = [
   // In section, Noise Gate (the unit's Input page): every byte moved in edit-parameters-1's ROM 1.
-  { id: 'gateMode', section: '', block: 'gate', label: 'Mode', offset: 0x48, min: 0, max: 1, format: (v) => (v ? 'Hard' : 'Soft'), source: 'edit-parameters-1: MODE HARD = 1 (was 0)' },
-  { id: 'gateThreshold', section: '', block: 'gate', label: 'Threshold', offset: 0x49, min: -60, max: 0, signed: true, format: dB, source: 'edit-parameters-1: THRESHOLD -29 dB; ROM presets use -60 … -14' },
-  { id: 'gateDamping', section: '', block: 'gate', label: 'Max Damping', offset: 0x4a, min: 0, max: 90, format: dB, source: 'edit-parameters-1: MAX DAMPING 32 dB; ROM presets use 0 … 50' },
-  { id: 'gateRelease', section: '', block: 'gate', label: 'Release Rate', offset: 0x4b, min: 0, max: 200, format: (v) => `${v} dB/s`, source: 'edit-parameters-1: REL.RATE 101 dB/s; ROM presets use 3 … 100' },
-  { id: 'gateLevel', block: 'gate', label: 'Level', offset: 0x4d, min: -40, max: 0, signed: true, format: dB, source: 'edit-parameters-1: LEVEL -5 dB; ROM presets use -9 … 0' },
+  { id: 'gateMode', section: 'GATE', block: 'gate', label: 'Mode', offset: 0x48, min: 0, max: 1, format: (v) => (v ? 'Hard' : 'Soft'), source: 'edit-parameters-1: MODE HARD = 1 (was 0)' },
+  { id: 'gateThreshold', section: 'GATE', block: 'gate', label: 'Threshold', offset: 0x49, min: -60, max: 0, signed: true, format: dB, source: 'edit-parameters-1: THRESHOLD -29 dB; ROM presets use -60 … -14' },
+  { id: 'gateDamping', section: 'GATE', block: 'gate', label: 'Max Damping', offset: 0x4a, min: 0, max: 90, format: dB, source: 'edit-parameters-1: MAX DAMPING 32 dB; ROM presets use 0 … 50' },
+  { id: 'gateRelease', section: 'GATE', block: 'gate', label: 'Rel.Rate', offset: 0x4b, min: 0, max: 200, format: (v) => `${v} dB/s`, source: 'edit-parameters-1: REL.RATE 101 dB/s; ROM presets use 3 … 100' },
+  { id: 'gateLevel', block: 'gate', label: 'Level', offset: 0x4d, min: -100, max: 0, signed: true, format: dB, source: 'edit-parameters-1: LEVEL -5 dB; ROM presets use -9 … 0; range -100 … 0 dB from photos of the unit' },
   // Compressor, Advanced: photos of ROM 203 Hard Compressor's Edit page (THRESHOLD −17 dB,
   // RATIO 16:1, KNEE MODE HARD, RELEASE 18 dB/s, IN LEVEL 0 dB, OUT LEVEL −5 dB) against its record; 202 Soft Compressor
   // has knee 0. Ranges are not in the manual: these cover every ROM preset.
@@ -678,11 +678,14 @@ export class Preset {
     this.data[at] = on ? this.data[at] | STATE_BYPASS : this.data[at] & ~STATE_BYPASS;
   }
 
+  /** Whether a block is in the preset: in the routing grid (the Noise Gate always is). */
+  blockRouted(id: BlockId): boolean {
+    return id === 'gate' || (this.blockMask() & (1 << (BLOCK_CODE[id] - 4))) !== 0;
+  }
+
   /** Whether a block is heard: in the routing (the Noise Gate always is) and not bypassed. The unit's key LEDs show this (routing-bypass photos). */
   blockActive(id: BlockId): boolean {
-    if (this.blockBypassed(id)) return false;
-    if (id === 'gate') return true;
-    return (this.blockMask() & (1 << (BLOCK_CODE[id] - 4))) !== 0;
+    return this.blockRouted(id) && !this.blockBypassed(id);
   }
 
   /** Blocks in the routing grid: bit k = block with grid code 4 + k (as in ROM_BLOCKS). */
