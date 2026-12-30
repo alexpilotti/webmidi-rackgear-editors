@@ -237,7 +237,7 @@ function gateCurve(lcd: GraphicLcd, g: GateCurve): void {
   lcd.fill(x0, y0 + 3, 3, 3);
   lcd.text(x0 + 5, y0 + 2, 'OUT');
   lcd.fill(x1 - 2, y1 - 3, 3, 3);
-  lcd.text(x1 - 4, y1 - 11, 'In', { right: true });
+  lcd.text(x1 - 4, y1 - 11, 'IN', { right: true });
   const k = g.hard ? 7 : 3;
   const out = (inDb: number) => inDb - Math.min(g.damping, Math.max(0, k * (g.threshold - inDb)));
   let prev: number | null = null;
@@ -291,17 +291,16 @@ function tabbedTitle(lcd: GraphicLcd, text: string, tabs: string[], tab: number)
   lcd.text(2, 2, text, { scale: 2 });
   let x = LCD_W;
   for (let i = tabs.length - 1; i >= 0; i--) {
+    // Each tab is a box with a shadow on its right and bottom edges, like the blocks (photo of
+    // the unit's Effects display); the current one is filled, its name cut out.
     const w = GraphicLcd.measure(tabs[i]) + 6;
-    x -= w;
-    if (i === tab) {
-      lcd.fill(x, 2, w, 12);
-      lcd.text(x + 3, 5, tabs[i], { on: false });
-    } else {
-      lcd.frame(x, 2, w, 12);
-      lcd.frame(x + 1, 3, w - 2, 10);
-      lcd.text(x + 3, 5, tabs[i]);
-    }
-    x -= 3;
+    x -= w + 1;
+    if (i === tab) lcd.fill(x, 1, w, 12);
+    else lcd.frame(x, 1, w, 12);
+    lcd.fill(x + w, 2, 1, 12);
+    lcd.fill(x + 1, 13, w, 1);
+    lcd.text(x + 3, 4, tabs[i], { on: i !== tab });
+    x -= 2;
   }
   lcd.dotted(0, LCD_W - 1, 18);
 }
@@ -340,7 +339,7 @@ export function routingPage(lcd: GraphicLcd, o: {
   // The selected bar is filled, its letters cut out (photo of the unit with In selected; OUT assumed alike).
   if (o.side === 'in') lcd.fill(1, barTop + 1, 8, barH - 2);
   if (o.side === 'out') lcd.fill(LCD_W - 9, barTop + 1, 8, barH - 2);
-  ['I', 'n'].forEach((ch, i) => lcd.text(3, barTop + 3 + i * 8, ch, { on: o.side !== 'in' }));
+  ['I', 'N'].forEach((ch, i) => lcd.text(3, barTop + 3 + i * 8, ch, { on: o.side !== 'in' }));
   ['O', 'U', 'T'].forEach((ch, i) => lcd.text(LCD_W - 7, barTop + 3 + i * 8, ch, { on: o.side !== 'out' }));
   // The G wedge at the foot of the In bar while the Noise Gate is on (photos of the unit): a
   // solid block under a slope, with a G cut out of it. (The OUT bar's speaker wedge shows the
