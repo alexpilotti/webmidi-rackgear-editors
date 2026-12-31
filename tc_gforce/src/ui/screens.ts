@@ -334,13 +334,19 @@ export function routingPage(lcd: GraphicLcd, o: {
   tabbedTitle(lcd, 'Eff.', o.tabs, o.tab);
   // In and OUT bars, full height, with vertical labels.
   const barTop = 21, barH = LCD_H - barTop - 1;
-  lcd.frame(0, barTop, 10, barH);
-  lcd.frame(LCD_W - 10, barTop, 10, barH);
+  // Each bar has a shadow on its right and bottom edges, like the blocks (photo of the unit's
+  // In bar); the OUT bar sits one dot in from the edge so its shadow fits.
+  const outX = LCD_W - 11;
+  for (const x of [0, outX]) {
+    lcd.frame(x, barTop, 10, barH);
+    lcd.fill(x + 10, barTop + 1, 1, barH);
+    lcd.fill(x + 1, barTop + barH, 10, 1);
+  }
   // The selected bar is filled, its letters cut out (photo of the unit with In selected; OUT assumed alike).
   if (o.side === 'in') lcd.fill(1, barTop + 1, 8, barH - 2);
-  if (o.side === 'out') lcd.fill(LCD_W - 9, barTop + 1, 8, barH - 2);
+  if (o.side === 'out') lcd.fill(outX + 1, barTop + 1, 8, barH - 2);
   ['I', 'N'].forEach((ch, i) => lcd.text(3, barTop + 3 + i * 8, ch, { on: o.side !== 'in' }));
-  ['O', 'U', 'T'].forEach((ch, i) => lcd.text(LCD_W - 7, barTop + 3 + i * 8, ch, { on: o.side !== 'out' }));
+  ['O', 'U', 'T'].forEach((ch, i) => lcd.text(outX + 3, barTop + 3 + i * 8, ch, { on: o.side !== 'out' }));
   // The G wedge at the foot of the In bar while the Noise Gate is on (photos of the unit): a
   // solid block under a slope, with a G cut out of it. (The OUT bar's speaker wedge shows the
   // global Speaker Filters, which are not in the dump, so it is not drawn.)
@@ -371,7 +377,7 @@ export function routingPage(lcd: GraphicLcd, o: {
   // start with one, and nothing crosses it. That preset is silent on the unit.
   // The wires stop two dots short of the In and OUT bars, as on the unit (photo).
   const stub = 3, barGap = 2;
-  let src: { x: number; rows: number[] } | null = { x: 10 + barGap, rows: [0] };
+  let src: { x: number; rows: number[] } | null = { x: 11 + barGap, rows: [0] };
   for (let c = 0; c <= Math.max(-1, ...cols); c++) {
     const rows = used[c];
     if (!rows.length) {
@@ -385,7 +391,7 @@ export function routingPage(lcd: GraphicLcd, o: {
     for (const r of rows) hline(src || rows.length > 1 ? bus(c) : bx(c) - stub, bx(c), ym(r));
     src = { x: bx(c) + bw + 1, rows };
   }
-  if (src) for (const r of src.rows) hline(src.x, LCD_W - 10 - barGap, ym(r));
+  if (src) for (const r of src.rows) hline(src.x, outX - barGap, ym(r));
 
   // Cells.
   const slots = o.tabs[o.tab] === 'ROUTING';
