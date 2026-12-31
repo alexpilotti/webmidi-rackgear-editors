@@ -352,13 +352,11 @@ export function routingPage(lcd: GraphicLcd, o: {
   // global Speaker Filters, which are not in the dump, so it is not drawn.)
   if (o.gate) {
     // With the In bar selected the whole bar is filled and only the G is cut out (photo).
-    const w = 8, solid = 11, slope = 6, yb = barTop + barH - 2, top = yb - solid + 1;
+    // The slope is a staircase one dot per row, growing from the left (photo of the unit).
+    const w = 8, solid = 10, yb = barTop + barH - 2, top = yb - solid + 1;
     if (o.side !== 'in') {
       lcd.fill(1, top, w, solid);
-      for (let i = 0; i < w; i++) {
-        const h = Math.round((slope * (w - i)) / w);
-        lcd.fill(1 + i, top - h, 1, h);
-      }
+      for (let i = 1; i < w; i++) lcd.fill(1, top - (w - i), i, 1);
     }
     lcd.text(3, top + 2, 'G', { on: false });
   }
